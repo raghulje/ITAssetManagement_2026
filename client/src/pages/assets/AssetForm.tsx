@@ -20,6 +20,7 @@ import { assetImageSrc, getApiBase } from '../../api/baseUrl'
 import { useToast } from '../../components/Toast'
 import { useAuth } from '../../api/AuthContext'
 import { DomainSelect } from '../../components/DomainSelect'
+import { AssetFormTag } from '../../components/mascot/TagGuide'
 import { defaultDomainCode } from '../../lib/domainScope'
 
 type FormState = {
@@ -715,6 +716,18 @@ export default function AssetForm() {
 
   return (
     <AppLayout title={isEdit ? 'Update Asset' : 'Create Asset'} subtitle="Company, department & location masters">
+      <AssetFormTag
+        isEdit={isEdit}
+        categoryId={form.category_id}
+        manufacturerId={form.manufacturer_id}
+        modelId={form.model_id}
+        statusId={form.status_id}
+        companyId={form.company_id}
+        legalEntityId={form.legal_entity_id}
+        purchaseCost={form.purchase_cost}
+        serialClash={Boolean(serialClash)}
+        error={error}
+      />
       {error ? <div className="callout callout-danger"><p>{error}</p></div> : null}
       {!isEdit && draftNote ? <p className="help-block">{draftNote}</p> : null}
 

@@ -7,6 +7,7 @@ import AOS from 'aos'
 import { siteName } from '../data/mockData'
 import { useAuth } from '../api/AuthContext'
 import { softwareLicensesInDomain } from '../lib/domainScope'
+import { MascotProvider, TagGuide } from '../components/mascot/TagGuide'
 import { PageBack } from '../components/ui'
 import { goToRefexOne } from '../utils/refexOneUrl'
 import { resolveHeaderVariant, resolveModuleScene } from '../lib/moduleScenes'
@@ -472,6 +473,7 @@ export default function AppLayout({ children, title, subtitle, hideHeader, scene
   }
 
   return (
+    <MascotProvider>
     <div className="wrapper has-refexone-shell">
       <RefexOneShell />
       <header className="main-header">
@@ -656,6 +658,8 @@ export default function AppLayout({ children, title, subtitle, hideHeader, scene
       <footer className="main-footer">
         <strong>Copyright &copy; {new Date().getFullYear()} {siteName}.</strong> Asset Management.
       </footer>
+      <TagGuide />
     </div>
+    </MascotProvider>
   )
 }
