@@ -200,7 +200,11 @@ export default function AssetForm() {
             department_id: f.department_id || '',
             rtd_location_id: f.rtd_location_id || (l.results?.[0] ? String(l.results[0].id) : ''),
             category_id: f.category_id || (defaultType ? String(defaultType.id) : ''),
-            status_id: f.status_id || (s.results?.[0] ? String(s.results[0].id) : ''),
+            status_id: f.status_id || String(
+              s.results?.find((o) => /^in stock$/i.test(o.text))?.id
+              || s.results?.[0]?.id
+              || '',
+            ),
           }))
         }
       })

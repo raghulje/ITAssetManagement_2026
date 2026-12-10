@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import { useState, type RefObject } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowRightLeft,
@@ -11,7 +11,8 @@ import {
   UserPlus,
   Wrench,
 } from 'lucide-react'
-import { assetImageSrc, getApiBase, getStorageBase } from '../../../api/baseUrl'
+import { getStorageBase } from '../../../api/baseUrl'
+import { CaptureLightbox, filePreviewSrc } from '../../../components/CaptureMediaPreview'
 import { Field, dash, dateVal, initials, money, nestName, statusClass, statusTone } from './helpers'
 
 function registrarText(value: unknown) {
@@ -50,6 +51,7 @@ export default function AssetOverviewTab({
   onAgentScan,
   onQuick,
 }: Props) {
+  const [photoIndex, setPhotoIndex] = useState<number | null>(null)
   const assigned = asset.assigned_to as { name?: string; id?: number; type?: string } | null
   const status = asset.status as { name?: string } | undefined
   const tone = statusTone(Boolean(assigned), status?.name)
@@ -292,27 +294,31 @@ export default function AssetOverviewTab({
           )}
           {receivedImages.length > 0 ? (
             <div className="received-condition-gallery" style={{ marginTop: 12 }}>
-              {receivedImages.map((f) => {
-                const url = f.url
-                  ? (assetImageSrc(String(f.url)) || String(f.url))
-                  : `${getApiBase()}/files/${f.id}/download`
+              {receivedImages.map((f, index) => {
+                const name = String(f.original_filename || f.filename || 'Photo')
+                const url = filePreviewSrc(f)
                 return (
-                  <a
-                    key={String(f.id)}
-                    className="received-condition-thumb"
-                    href={url}
-                    target="_blank"
-                    rel="noreferrer"
-                    title={String(f.original_filename || f.filename)}
-                  >
-                    <img src={url} alt={String(f.original_filename || f.filename)} />
-                    <span className="received-condition-caption">
-                      {String(f.original_filename || f.filename)}
-                    </span>
-                  </a>
+                  <div key={String(f.id)} className="received-condition-thumb" title={name}>
+                    <button type="button" className="received-condition-open" onClick={() => setPhotoIndex(index)}>
+                      <img src={url} alt={name} />
+                      <span className="received-condition-caption">{name}</span>
+                    </button>
+                  </div>
                 )
               })}
             </div>
+          ) : null}
+          {photoIndex != null && receivedImages.length > 0 ? (
+            <CaptureLightbox
+              items={receivedImages.map((f) => ({
+                key: String(f.id),
+                src: filePreviewSrc(f),
+                caption: String(f.original_filename || f.filename || 'Photo'),
+              }))}
+              index={Math.min(photoIndex, receivedImages.length - 1)}
+              onClose={() => setPhotoIndex(null)}
+              onIndex={setPhotoIndex}
+            />
           ) : null}
         </article>
       ) : null}

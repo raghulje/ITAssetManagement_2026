@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
-import { assetImageSrc, getApiBase } from '../api/baseUrl'
 import { FileInput } from './ui'
 import { uploadAssetFile } from './AssetAttachments'
+import { CaptureLightbox, filePreviewSrc } from './CaptureMediaPreview'
 
 export type PendingReceivedImage = { key: string; file: File; preview: string }
 
@@ -27,6 +27,7 @@ export default function AssetReceivedCondition({
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
+  const [photoIndex, setPhotoIndex] = useState<number | null>(null)
 
   const load = () => {
     if (!assetId || stagingMode) {
@@ -95,11 +96,14 @@ export default function AssetReceivedCondition({
     }
   }
 
-  const serverSrc = (f: Record<string, unknown>) => {
-    const url = f.url ? String(f.url) : null
-    if (url) return assetImageSrc(url) || `${getApiBase().replace(/\/api\/v1$/, '')}${url.startsWith('/') ? url : `/${url}`}`
-    return `${getApiBase()}/files/${f.id}/download`
-  }
+  const gallery = [
+    ...pending.map((p) => ({ key: p.key, src: p.preview, caption: p.file.name })),
+    ...serverImages.map((f) => ({
+      key: String(f.id),
+      src: filePreviewSrc(f),
+      caption: String(f.original_filename || f.filename || 'Photo'),
+    })),
+  ]
 
   return (
     <div className="received-condition">
@@ -115,9 +119,11 @@ export default function AssetReceivedCondition({
       />
 
       <div className="received-condition-gallery">
-        {pending.map((p) => (
+        {pending.map((p, index) => (
           <div className="received-condition-thumb" key={p.key}>
-            <img src={p.preview} alt={p.file.name} />
+            <button type="button" className="received-condition-open" onClick={() => setPhotoIndex(index)}>
+              <img src={p.preview} alt={p.file.name} />
+            </button>
             <button
               type="button"
               className="btn btn-xs btn-danger"
@@ -129,11 +135,15 @@ export default function AssetReceivedCondition({
             <span className="received-condition-caption">{p.file.name}</span>
           </div>
         ))}
-        {!stagingMode && serverImages.map((f) => (
+        {!stagingMode && serverImages.map((f, index) => (
           <div className="received-condition-thumb" key={String(f.id)}>
-            <a href={serverSrc(f)} target="_blank" rel="noreferrer">
-              <img src={serverSrc(f)} alt={String(f.original_filename || f.filename)} />
-            </a>
+            <button
+              type="button"
+              className="received-condition-open"
+              onClick={() => setPhotoIndex(pending.length + index)}
+            >
+              <img src={filePreviewSrc(f)} alt={String(f.original_filename || f.filename)} />
+            </button>
             <button
               type="button"
               className="btn btn-xs btn-danger"
@@ -146,6 +156,14 @@ export default function AssetReceivedCondition({
           </div>
         ))}
       </div>
+      {photoIndex != null && gallery.length > 0 ? (
+        <CaptureLightbox
+          items={gallery}
+          index={Math.min(photoIndex, gallery.length - 1)}
+          onClose={() => setPhotoIndex(null)}
+          onIndex={setPhotoIndex}
+        />
+      ) : null}
 
       <div className="received-condition-uploads">
         <label className="received-condition-multi">

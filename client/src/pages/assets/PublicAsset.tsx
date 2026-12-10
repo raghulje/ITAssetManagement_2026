@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { getStorageBase } from '../../api/baseUrl'
-import { api, ApiError, consultantsApi, labelCodesApi, mastersApi, type SelectOption } from '../../api/client'
+import { api, ApiError, consultantsApi, internsApi, labelCodesApi, mastersApi, type SelectOption } from '../../api/client'
 import { employeesApi } from '../../api/employees'
 import { AppSelect, Field } from '../../components/ui'
 import { DomainSelect } from '../../components/DomainSelect'
@@ -66,7 +66,7 @@ type PublicAsset = {
   kind?: string
 }
 
-type AssigneeKind = 'employee' | 'user' | 'consultant'
+type AssigneeKind = 'employee' | 'user' | 'consultant' | 'intern'
 
 function ScanAssignee({
   token,
@@ -78,7 +78,7 @@ function ScanAssignee({
   onSaved: () => void
 }) {
   const toast = useToast()
-  const currentKind: AssigneeKind = assigned?.type === 'user' || assigned?.type === 'consultant'
+  const currentKind: AssigneeKind = assigned?.type === 'user' || assigned?.type === 'consultant' || assigned?.type === 'intern'
     ? assigned.type
     : 'employee'
   const [kind, setKind] = useState<AssigneeKind>(currentKind)
@@ -89,7 +89,7 @@ function ScanAssignee({
   const [error, setError] = useState('')
 
   useEffect(() => {
-    const next: AssigneeKind = assigned?.type === 'user' || assigned?.type === 'consultant' ? assigned.type : 'employee'
+    const next: AssigneeKind = assigned?.type === 'user' || assigned?.type === 'consultant' || assigned?.type === 'intern' ? assigned.type : 'employee'
     setKind(next)
     setValue(assigned?.type === next && assigned.id != null ? String(assigned.id) : '')
   }, [assigned?.id, assigned?.type])
@@ -100,7 +100,9 @@ function ScanAssignee({
       ? employeesApi.selectlist(query || undefined).then((r) => r.results || [])
       : kind === 'user'
         ? api<{ results: { id: number; text: string }[] }>(`/users/selectlist${query ? `?search=${encodeURIComponent(query)}` : ''}`).then((r) => r.results || [])
-        : consultantsApi.selectlist(query || undefined).then((r) => r.results || [])
+        : kind === 'consultant'
+          ? consultantsApi.selectlist(query || undefined).then((r) => r.results || [])
+          : internsApi.selectlist(query || undefined).then((r) => r.results || [])
     load.then((rows) => {
       if (cancelled) return
       const mapped = rows.map((o) => ({ value: String(o.id), label: o.text }))
@@ -128,7 +130,7 @@ function ScanAssignee({
       .finally(() => setBusy(false))
   }
 
-  const otherAssignment = assigned?.name && assigned.type && !['employee', 'user', 'consultant'].includes(assigned.type)
+  const otherAssignment = assigned?.name && assigned.type && !['employee', 'user', 'consultant', 'intern'].includes(assigned.type)
     ? assigned.name
     : null
 
@@ -140,6 +142,7 @@ function ScanAssignee({
           ['employee', 'Employee'],
           ['user', 'App user'],
           ['consultant', 'Consultant'],
+          ['intern', 'Intern'],
         ] as const).map(([k, label]) => (
           <label key={k} className="radio">
             <input
@@ -162,7 +165,7 @@ function ScanAssignee({
         searchable
         options={options}
         onSearch={setQuery}
-        placeholder={kind === 'employee' ? 'Search employee…' : kind === 'user' ? 'Search app user…' : 'Search consultant…'}
+        placeholder={kind === 'employee' ? 'Search employee…' : kind === 'user' ? 'Search app user…' : kind === 'consultant' ? 'Search consultant…' : 'Search intern…'}
         searchPlaceholder="Type a name or ID…"
       />
       {error ? <p className="text-danger">{error}</p> : null}

@@ -15,6 +15,7 @@ type ConsultantRow = {
   phone: string | null
   company_name: string | null
   notes: string | null
+  active: number
   created_at: string | null
   updated_at: string | null
   deleted_at: string | null
@@ -23,9 +24,14 @@ type ConsultantRow = {
 function present(row: ConsultantRow) {
   return {
     ...row,
+    active: Number(row.active) === 0 ? 0 : 1,
     name: `${row.first_name || ''} ${row.last_name || ''}`.trim(),
     text: consultantLabel(row),
   }
+}
+
+function wantsActive(value: unknown) {
+  return value === true || value === 1 || value === '1' || value === 'true'
 }
 
 consultantsRouter.use(async (_req, res, next) => {
@@ -43,7 +49,7 @@ consultantsRouter.get('/selectlist', async (req, res) => {
   let sql = `
     SELECT id, CONCAT(first_name, ' ', last_name, ' (', consultant_code, ')') AS text
     FROM consultants
-    WHERE deleted_at IS NULL
+    WHERE deleted_at IS NULL AND active = 1
   `
   if (q) {
     sql += ` AND (
@@ -92,8 +98,8 @@ consultantsRouter.post('/', async (req, res) => {
     code = await nextConsultantCode()
     try {
       info = await run(`
-        INSERT INTO consultants (consultant_code, first_name, last_name, email, phone, company_name, notes, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO consultants (consultant_code, first_name, last_name, email, phone, company_name, notes, active, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
       `, [
         code,
         first,
@@ -123,6 +129,16 @@ consultantsRouter.post('/', async (req, res) => {
   })
   const row = await get<ConsultantRow>(`SELECT * FROM consultants WHERE id = ?`, [id])
   return okMessage(res, `Consultant ${code} created`, row ? present(row) : { id, consultant_code: code })
+})
+
+consultantsRouter.patch('/:id/active', async (req, res) => {
+  const id = Number(req.params.id)
+  const existing = await get<ConsultantRow>(`SELECT * FROM consultants WHERE id = ? AND deleted_at IS NULL`, [id])
+  if (!existing) return fail(res, 'Consultant not found', 404)
+  const active = wantsActive(req.body?.active) ? 1 : 0
+  await run(`UPDATE consultants SET active=?, updated_at=? WHERE id=?`, [active, now(), id])
+  const row = await get<ConsultantRow>(`SELECT * FROM consultants WHERE id = ?`, [id])
+  return okMessage(res, active ? 'Consultant marked active' : 'Consultant marked inactive', row ? present(row) : { id, active })
 })
 
 consultantsRouter.put('/:id', async (req, res) => {

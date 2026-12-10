@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '../api/client'
 import { getApiBase } from '../api/baseUrl'
 import { openAuthedFile } from '../lib/openAuthedFile'
+import { CaptureLightbox, filePreviewSrc, isImageFile } from './CaptureMediaPreview'
 import { Box } from './ui'
 
 export type AttachmentKind = 'invoice' | 'po' | 'other'
@@ -125,6 +126,7 @@ export default function AssetAttachments({
   const [ocrBusy, setOcrBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
+  const [galleryIndex, setGalleryIndex] = useState<number | null>(null)
 
   const load = () => {
     if (!assetId) {
@@ -235,6 +237,22 @@ export default function AssetAttachments({
     })
   }
 
+  const imageDocs = docFiles.filter((f) => isImageFile(f))
+  const galleryItems = imageDocs.map((f) => ({
+    key: String(f.id),
+    src: filePreviewSrc(f),
+    caption: String(f.original_filename || f.filename || 'Image'),
+  }))
+
+  const openAttachment = (f: Record<string, unknown>) => {
+    if (isImageFile(f)) {
+      const index = imageDocs.findIndex((row) => row.id === f.id)
+      setGalleryIndex(index >= 0 ? index : 0)
+      return
+    }
+    openFile(Number(f.id), String(f.original_filename || f.filename))
+  }
+
   return (
     <div className="asset-attachments">
       {msg && <div className="callout callout-info"><p>{msg}</p></div>}
@@ -327,7 +345,7 @@ export default function AssetAttachments({
                         <button
                           type="button"
                           className="attachment-open"
-                          onClick={() => openFile(Number(f.id), String(f.original_filename || f.filename))}
+                          onClick={() => openAttachment(f)}
                         >
                           {String(f.original_filename || f.filename)}
                         </button>
@@ -370,8 +388,22 @@ export default function AssetAttachments({
         </div>
       </AttachmentFrame>
 
+      {galleryIndex != null && galleryItems.length > 0 ? (
+        <CaptureLightbox
+          items={galleryItems}
+          index={Math.min(galleryIndex, galleryItems.length - 1)}
+          onClose={() => setGalleryIndex(null)}
+          onIndex={setGalleryIndex}
+        />
+      ) : null}
+
       {!stagingMode && (
         <Box title={`All documents (${docFiles.length})`}>
+          {imageDocs.length > 1 ? (
+            <p className="help-block" style={{ marginTop: 0 }}>
+              Click an image to open the gallery. The arrows on the sides move through the other images, and Close is at the top right.
+            </p>
+          ) : null}
           <table className="table table-striped">
             <thead>
               <tr>
@@ -395,7 +427,7 @@ export default function AssetAttachments({
                     <button
                       type="button"
                       className="attachment-open"
-                      onClick={() => openFile(Number(f.id), String(f.original_filename || f.filename))}
+                      onClick={() => openAttachment(f)}
                     >
                       {String(f.original_filename || f.filename)}
                     </button>

@@ -54,6 +54,9 @@ router.get('/assets/:token', authRequired, requireItAssetManager, async (req, re
         WHEN a.assigned_type = 'consultant' THEN (
           SELECT CONCAT(first_name, ' ', last_name, ' (', consultant_code, ')') FROM consultants WHERE id = a.assigned_to
         )
+        WHEN a.assigned_type = 'intern' THEN (
+          SELECT CONCAT(first_name, ' ', last_name, ' (', intern_code, ')') FROM interns WHERE id = a.assigned_to
+        )
         WHEN a.assigned_type = 'location' THEN (SELECT name FROM locations WHERE id = a.assigned_to)
         WHEN a.assigned_type = 'asset' THEN (SELECT asset_tag FROM assets WHERE id = a.assigned_to)
         ELSE NULL
@@ -95,6 +98,9 @@ router.get('/assets/:token', authRequired, requireItAssetManager, async (req, re
           )
           WHEN a.assigned_type = 'consultant' THEN (
             SELECT CONCAT(first_name, ' ', last_name, ' (', consultant_code, ')') FROM consultants WHERE id = a.assigned_to
+          )
+          WHEN a.assigned_type = 'intern' THEN (
+            SELECT CONCAT(first_name, ' ', last_name, ' (', intern_code, ')') FROM interns WHERE id = a.assigned_to
           )
           WHEN a.assigned_type = 'location' THEN (SELECT name FROM locations WHERE id = a.assigned_to)
           WHEN a.assigned_type = 'asset' THEN (SELECT asset_tag FROM assets WHERE id = a.assigned_to)
@@ -146,6 +152,9 @@ router.get('/assets/:token', authRequired, requireItAssetManager, async (req, re
             )
             WHEN a.assigned_type = 'consultant' THEN (
               SELECT CONCAT(first_name, ' ', last_name, ' (', consultant_code, ')') FROM consultants WHERE id = a.assigned_to
+            )
+            WHEN a.assigned_type = 'intern' THEN (
+              SELECT CONCAT(first_name, ' ', last_name, ' (', intern_code, ')') FROM interns WHERE id = a.assigned_to
             )
             WHEN a.assigned_type = 'location' THEN (SELECT name FROM locations WHERE id = a.assigned_to)
             WHEN a.assigned_type = 'asset' THEN (SELECT asset_tag FROM assets WHERE id = a.assigned_to)
@@ -249,8 +258,8 @@ router.post('/assets/:token/assign', authRequired, requireItAssetManager, async 
     )
     return okMessage(res, 'Assignment cleared')
   }
-  if (!['employee', 'user', 'consultant'].includes(type)) {
-    return fail(res, 'Choose an employee, app user, or consultant')
+  if (!['employee', 'user', 'consultant', 'intern'].includes(type)) {
+    return fail(res, 'Choose an employee, app user, consultant, or intern')
   }
   if (type === 'employee') {
     const row = await get<{ id: number }>(`SELECT id FROM employees WHERE id = ? AND deleted_at IS NULL`, [assignedTo])
@@ -258,9 +267,14 @@ router.post('/assets/:token/assign', authRequired, requireItAssetManager, async 
   } else if (type === 'user') {
     const row = await get<{ id: number }>(`SELECT id FROM users WHERE id = ? AND deleted_at IS NULL`, [assignedTo])
     if (!row) return fail(res, 'App user not found', 404)
-  } else {
-    const row = await get<{ id: number }>(`SELECT id FROM consultants WHERE id = ? AND deleted_at IS NULL`, [assignedTo])
+  } else if (type === 'consultant') {
+    const row = await get<{ id: number; active: number }>(`SELECT id, active FROM consultants WHERE id = ? AND deleted_at IS NULL`, [assignedTo])
     if (!row) return fail(res, 'Consultant not found', 404)
+    if (Number(row.active) === 0) return fail(res, 'This consultant is inactive', 422)
+  } else {
+    const row = await get<{ id: number; active: number }>(`SELECT id, active FROM interns WHERE id = ? AND deleted_at IS NULL`, [assignedTo])
+    if (!row) return fail(res, 'Intern not found', 404)
+    if (Number(row.active) === 0) return fail(res, 'This intern is inactive', 422)
   }
   await run(`
     UPDATE assets SET

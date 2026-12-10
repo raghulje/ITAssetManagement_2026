@@ -180,6 +180,9 @@ async function listIds(req: { query: Record<string, unknown>; user?: { permissio
       OR (a.assigned_type = 'consultant' AND (
         SELECT CONCAT(first_name, ' ', last_name, ' (', consultant_code, ')') FROM consultants WHERE id = a.assigned_to
       ) = ?)
+      OR (a.assigned_type = 'intern' AND (
+        SELECT CONCAT(first_name, ' ', last_name, ' (', intern_code, ')') FROM interns WHERE id = a.assigned_to
+      ) = ?)
       OR (a.assigned_type = 'location' AND (
         SELECT name FROM locations WHERE id = a.assigned_to
       ) = ?)
@@ -187,7 +190,7 @@ async function listIds(req: { query: Record<string, unknown>; user?: { permissio
         SELECT asset_tag FROM assets WHERE id = a.assigned_to
       ) = ?)
     )`
-    params.push(assignedName, assignedName, assignedName, assignedName, assignedName)
+    params.push(assignedName, assignedName, assignedName, assignedName, assignedName, assignedName)
   }
 
   if (search) {
@@ -377,6 +380,9 @@ router.get('/facets', async (req, res) => {
             )
             WHEN a.assigned_type = 'consultant' THEN (
               SELECT CONCAT(first_name, ' ', last_name, ' (', consultant_code, ')') FROM consultants WHERE id = a.assigned_to
+            )
+            WHEN a.assigned_type = 'intern' THEN (
+              SELECT CONCAT(first_name, ' ', last_name, ' (', intern_code, ')') FROM interns WHERE id = a.assigned_to
             )
             WHEN a.assigned_type = 'location' THEN (
               SELECT name FROM locations WHERE id = a.assigned_to
@@ -625,6 +631,10 @@ router.get('/qr/export', async (req, res) => {
             WHEN a.assigned_type = 'consultant' THEN (
               SELECT TRIM(CONCAT(COALESCE(first_name, ''), ' ', COALESCE(last_name, '')))
               FROM consultants WHERE id = a.assigned_to
+            )
+            WHEN a.assigned_type = 'intern' THEN (
+              SELECT TRIM(CONCAT(COALESCE(first_name, ''), ' ', COALESCE(last_name, '')))
+              FROM interns WHERE id = a.assigned_to
             )
             WHEN a.assigned_type = 'location' THEN (
               SELECT name FROM locations WHERE id = a.assigned_to
@@ -1226,8 +1236,16 @@ router.post('/:id/checkout', async (req, res) => {
     if (!check.ok) return fail(res, check.message, check.status)
   }
   if (checkoutToType === 'consultant') {
-    const row = await get<{ id: number }>(`SELECT id FROM consultants WHERE id = ? AND deleted_at IS NULL`, [assignedTo])
+    const row = await get<{ id: number; active: number }>(`SELECT id, active FROM consultants WHERE id = ? AND deleted_at IS NULL`, [assignedTo])
     if (!row) return fail(res, 'Consultant not found', 404)
+    if (Number(row.active) === 0) return fail(res, 'This consultant is inactive', 422)
+  }
+  if (checkoutToType === 'intern') {
+    const { ensureInterns } = await import('../services/interns.js')
+    await ensureInterns()
+    const row = await get<{ id: number; active: number }>(`SELECT id, active FROM interns WHERE id = ? AND deleted_at IS NULL`, [assignedTo])
+    if (!row) return fail(res, 'Intern not found', 404)
+    if (Number(row.active) === 0) return fail(res, 'This intern is inactive', 422)
   }
 
   const statusId = b.status_id || asset.status_id
@@ -1278,7 +1296,9 @@ router.post('/:id/checkout', async (req, res) => {
       ? (await get<{ n: string }>(`SELECT CONCAT(first_name,' ',last_name) as n FROM users WHERE id = ?`, [assignedTo]))?.n
       : checkoutToType === 'consultant'
         ? (await get<{ n: string }>(`SELECT CONCAT(first_name,' ',last_name,' (',consultant_code,')') as n FROM consultants WHERE id = ?`, [assignedTo]))?.n
-        : String(assignedTo)
+        : checkoutToType === 'intern'
+          ? (await get<{ n: string }>(`SELECT CONCAT(first_name,' ',last_name,' (',intern_code,')') as n FROM interns WHERE id = ?`, [assignedTo]))?.n
+          : String(assignedTo)
   notifyWorkflow({
     category: 'custody',
     event: 'asset.assigned',

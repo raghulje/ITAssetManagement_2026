@@ -22,10 +22,22 @@ try {
   console.warn('ensureConsultants failed:', e instanceof Error ? e.message : e)
 }
 try {
+  const { ensureInterns } = await import('./services/interns.js')
+  await ensureInterns()
+} catch (e) {
+  console.warn('ensureInterns failed:', e instanceof Error ? e.message : e)
+}
+try {
   const { ensureAssetDrafts } = await import('./services/assetDrafts.js')
   await ensureAssetDrafts()
 } catch (e) {
   console.warn('ensureAssetDrafts failed:', e instanceof Error ? e.message : e)
+}
+try {
+  const { ensureInStockStatus } = await import('./services/statusLabels.js')
+  await ensureInStockStatus()
+} catch (e) {
+  console.warn('ensureInStockStatus failed:', e instanceof Error ? e.message : e)
 }
 try {
   const { ensureDefaultRoles } = await import('./services/permissions.js')

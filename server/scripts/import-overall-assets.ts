@@ -395,10 +395,10 @@ async function main() {
     await ensureCategory(c)
   }
 
-  const statusDeployable = statuses.find((s) => s.name === 'Ready to Deploy')?.id
+  const statusInStock = statuses.find((s) => s.name === 'In Stock')?.id
+    || statuses.find((s) => s.name === 'Ready to Deploy')?.id
     || statuses.find((s) => s.type === 'deployable')?.id
     || 1
-  const statusAvailable = statuses.find((s) => s.name === 'Available')?.id || statusDeployable
   const statusArchived = statuses.find((s) => s.name === 'Archived')?.id || 5
 
   // Soft-delete mock suppliers
@@ -550,10 +550,10 @@ async function main() {
       const cost = parseCost(row.cost || '')
       const notes = buildNotes(row)
 
-      let statusId = statusDeployable
+      let statusId = statusInStock
       const st = (row.status || '').toLowerCase()
       if (/scrap|eol|disposed|archived/.test(st)) statusId = statusArchived
-      else if (/in stock|stock|unallocat/.test(st) || isUnassignedName(row.assigned_to || '')) statusId = statusAvailable
+      else if (/in stock|stock|unallocat|available/.test(st) || isUnassignedName(row.assigned_to || '')) statusId = statusInStock
 
       const empId = matchEmployee(row.assigned_to || '')
       if (row.assigned_to && !isUnassignedName(row.assigned_to)) {

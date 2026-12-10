@@ -358,6 +358,33 @@ export const consultantsApi = {
     api<{ status: string; messages: string[] }>(`/consultants/${id}`, { method: 'DELETE' }),
   selectlist: (search?: string) =>
     api<{ results: SelectOption[] }>(`/consultants/selectlist${search ? `?search=${encodeURIComponent(search)}` : ''}`),
+  setActive: (id: number | string, active: boolean) =>
+    api<{ status: string; messages: string[]; payload: Record<string, unknown> }>(`/consultants/${id}/active`, {
+      method: 'PATCH',
+      json: { active },
+    }),
+}
+
+export const internsApi = {
+  list: (params: Record<string, string | number | undefined> = {}) => {
+    const q = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') q.set(k, String(v)) })
+    return api<ApiList<Record<string, unknown>>>(`/interns?${q}`)
+  },
+  get: (id: number | string) => api<Record<string, unknown>>(`/interns/${id}`),
+  create: (body: unknown) =>
+    api<{ status: string; messages: string[]; payload: Record<string, unknown> }>('/interns', { method: 'POST', json: body }),
+  update: (id: number | string, body: unknown) =>
+    api<{ status: string; messages: string[]; payload: Record<string, unknown> }>(`/interns/${id}`, { method: 'PUT', json: body }),
+  remove: (id: number | string) =>
+    api<{ status: string; messages: string[] }>(`/interns/${id}`, { method: 'DELETE' }),
+  selectlist: (search?: string) =>
+    api<{ results: SelectOption[] }>(`/interns/selectlist${search ? `?search=${encodeURIComponent(search)}` : ''}`),
+  setActive: (id: number | string, active: boolean) =>
+    api<{ status: string; messages: string[]; payload: Record<string, unknown> }>(`/interns/${id}/active`, {
+      method: 'PATCH',
+      json: { active },
+    }),
 }
 
 export const groupsApi = {

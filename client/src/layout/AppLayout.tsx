@@ -158,6 +158,7 @@ const SECTION_TABS: Record<SectionKey, SectionTab[]> = {
     { to: '/users?activated=1', label: 'Login Enabled', isActive: (p, s) => p === '/users' && new URLSearchParams(s).get('activated') === '1' },
     { to: '/users?activated=0', label: 'Login Disabled', isActive: (p, s) => p === '/users' && new URLSearchParams(s).get('activated') === '0' },
     { to: '/consultants', label: 'Consultants', isActive: (p) => p.startsWith('/consultants') },
+    { to: '/interns', label: 'Interns', isActive: (p) => p.startsWith('/interns') },
   ],
   spaces: [
     { to: '/spaces', label: 'Offices & floors', isActive: (p) => p.startsWith('/spaces') },
@@ -200,7 +201,7 @@ function resolveSection(pathname: string, search = ''): SectionKey | null {
   const from = new URLSearchParams(search).get('from')
   if (from === 'employee' && pathname.startsWith('/hardware')) return 'people'
   if (pathname.startsWith('/hardware') || pathname.startsWith('/maintenances') || pathname.startsWith('/scan') || pathname.startsWith('/labels')) return 'assets'
-  if (pathname.startsWith('/employees') || pathname.startsWith('/users') || pathname.startsWith('/consultants')) return 'people'
+  if (pathname.startsWith('/employees') || pathname.startsWith('/users') || pathname.startsWith('/consultants') || pathname.startsWith('/interns')) return 'people'
   if (pathname.startsWith('/spaces')) return 'spaces'
   if (
     pathname.startsWith('/companies')
@@ -243,6 +244,7 @@ function shouldShowSectionTabs(pathname: string): boolean {
     /^\/employees\/import\/?$/,
     /^\/users\/?$/,
     /^\/consultants\/?$/,
+    /^\/interns\/?$/,
     /^\/spaces\/?$/,
     /^\/companies\/?$/,
     /^\/departments\/?$/,
@@ -526,6 +528,7 @@ export default function AppLayout({ children, title, subtitle, hideHeader, scene
               {can('people.view') ? <li><NavLink to="/employees" title="Employees"><i className="fas fa-id-badge" /></NavLink></li> : null}
               {can('people.view') ? <li><NavLink to="/users" title="App Users"><i className="fas fa-users" /></NavLink></li> : null}
               {can('people.view') ? <li><NavLink to="/consultants" title="Consultants"><i className="fas fa-briefcase" /></NavLink></li> : null}
+              {can('people.view') ? <li><NavLink to="/interns" title="Interns"><i className="fas fa-user-graduate" /></NavLink></li> : null}
               {(can('assets.create') || can('licenses.create') || can('people.create')) ? (
                 <li className={`dropdown ${createOpen ? 'open' : ''}`}>
                   <button type="button" className="nav-icon-btn" onClick={() => setCreateOpen((o) => !o)}>
@@ -542,6 +545,7 @@ export default function AppLayout({ children, title, subtitle, hideHeader, scene
                         {can('people.create') ? <NavLink to="/employees/create" onClick={() => setCreateOpen(false)}>Employee</NavLink> : null}
                         {can('people.create') ? <NavLink to="/users/create" onClick={() => setCreateOpen(false)}>App User</NavLink> : null}
                         {can('people.create') ? <NavLink to="/consultants/create" onClick={() => setCreateOpen(false)}>Consultant</NavLink> : null}
+                        {can('people.create') ? <NavLink to="/interns/create" onClick={() => setCreateOpen(false)}>Intern</NavLink> : null}
                         {can('battery_issues.create') ? <NavLink to="/battery-issues/create" onClick={() => setCreateOpen(false)}>Battery issue</NavLink> : null}
                       </MotionMenu>
                     ) : null}

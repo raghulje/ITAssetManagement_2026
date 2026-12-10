@@ -25,6 +25,7 @@ import {
 } from './pages/inventory/QtyModules'
 import { UsersList, UserDetail, UserForm } from './pages/users/Users'
 import { ConsultantForm, ConsultantsList } from './pages/people/Consultants'
+import { InternForm, InternsList } from './pages/people/Interns'
 import {
   EmployeesList, EmployeeDetail, EmployeeForm, EmployeeImport,
 } from './pages/employees/Employees'
@@ -172,6 +173,9 @@ export default function App() {
                 <Route path="/consultants" element={<ConsultantsList />} />
                 <Route path="/consultants/create" element={<ConsultantForm />} />
                 <Route path="/consultants/:id/edit" element={<ConsultantForm />} />
+                <Route path="/interns" element={<InternsList />} />
+                <Route path="/interns/create" element={<InternForm />} />
+                <Route path="/interns/:id/edit" element={<InternForm />} />
                 <Route path="/employees" element={<EmployeesList />} />
                 <Route path="/employees/import" element={<EmployeeImport />} />
                 <Route path="/employees/create" element={<EmployeeForm />} />

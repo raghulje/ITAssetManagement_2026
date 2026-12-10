@@ -14,6 +14,7 @@ export function ensureConsultants(): Promise<void> {
         phone VARCHAR(64) NULL,
         company_name VARCHAR(191) NULL,
         notes TEXT NULL,
+        active TINYINT(1) NOT NULL DEFAULT 1,
         created_at DATETIME NULL,
         updated_at DATETIME NULL,
         deleted_at DATETIME NULL,
@@ -29,6 +30,14 @@ export function ensureConsultants(): Promise<void> {
       `)
       if (nameCol?.collation && nameCol.collation !== 'utf8mb4_unicode_ci') {
         await run('ALTER TABLE consultants CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci')
+      }
+      const activeCol = await get<{ name: string }>(`
+        SELECT COLUMN_NAME AS name
+        FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'consultants' AND COLUMN_NAME = 'active'
+      `)
+      if (!activeCol) {
+        await run('ALTER TABLE consultants ADD COLUMN active TINYINT(1) NOT NULL DEFAULT 1')
       }
       const col = await get<{ column_type: string }>(`
         SELECT COLUMN_TYPE AS column_type

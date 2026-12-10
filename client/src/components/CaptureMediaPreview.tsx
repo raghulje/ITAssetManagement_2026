@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { assetImageSrc } from '../api/baseUrl'
+import { authorizedMediaUrl } from '../lib/authorizedMedia'
 
 export type CaptureMediaItem = {
   key: string
@@ -7,6 +9,30 @@ export type CaptureMediaItem = {
   isVideo?: boolean
   caption?: string
   coords?: string | null
+}
+
+const IMAGE_NAME = /\.(png|jpe?g|gif|webp|bmp|heic|heif)$/i
+
+export function isImageFile(file: {
+  mime_type?: unknown
+  original_filename?: unknown
+  filename?: unknown
+  name?: unknown
+}) {
+  const mime = String(file.mime_type || '').toLowerCase()
+  if (mime.startsWith('image/')) return true
+  const name = String(file.original_filename || file.filename || file.name || '')
+  return IMAGE_NAME.test(name)
+}
+
+/** URL an <img> can load, including files that need the login token. */
+export function filePreviewSrc(file: { id?: unknown; url?: unknown }) {
+  const url = String(file.url || '')
+  if (url.startsWith('blob:') || url.startsWith('data:')) return url
+  if (url.startsWith('/storage/')) return assetImageSrc(url) || url
+  if (/^https?:\/\//i.test(url) && !url.includes('/files/')) return url
+  if (file.id != null && String(file.id) !== '') return authorizedMediaUrl(`/files/${file.id}/download`)
+  return assetImageSrc(url) || url
 }
 
 type ThumbProps = {
@@ -90,18 +116,21 @@ export function CaptureLightbox({ items, index, onClose, onIndex }: LightboxProp
       className="qr-capture-lightbox"
       role="dialog"
       aria-modal="true"
-      aria-label="Full capture preview"
+      aria-label="Image gallery"
       onClick={onClose}
     >
       <button type="button" className="qr-capture-lightbox__close" aria-label="Close preview" onClick={onClose}>
         ×
       </button>
       {hasMany ? (
+        <p className="qr-capture-lightbox__count">{index + 1} of {items.length}</p>
+      ) : null}
+      {hasMany ? (
         <>
           <button
             type="button"
             className="qr-capture-lightbox__nav qr-capture-lightbox__nav--prev"
-            aria-label="Previous capture"
+            aria-label="Previous image"
             onClick={(e) => {
               e.stopPropagation()
               onIndex((index - 1 + items.length) % items.length)
@@ -112,7 +141,7 @@ export function CaptureLightbox({ items, index, onClose, onIndex }: LightboxProp
           <button
             type="button"
             className="qr-capture-lightbox__nav qr-capture-lightbox__nav--next"
-            aria-label="Next capture"
+            aria-label="Next image"
             onClick={(e) => {
               e.stopPropagation()
               onIndex((index + 1) % items.length)

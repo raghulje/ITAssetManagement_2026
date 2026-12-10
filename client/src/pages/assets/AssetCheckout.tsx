@@ -2,7 +2,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useEffect, useMemo, useState } from 'react'
 import AppLayout from '../../layout/AppLayout'
 import { AppSelect, Box, EmployeeSelect, Field } from '../../components/ui'
-import { consultantsApi, hardwareApi, mastersApi, usersApi, type SelectOption } from '../../api/client'
+import { consultantsApi, hardwareApi, internsApi, mastersApi, usersApi, type SelectOption } from '../../api/client'
 import { useToast } from '../../components/Toast'
 
 function useAssetReturnPath(assetId: string | number) {
@@ -28,6 +28,7 @@ export function AssetCheckout() {
   const [note, setNote] = useState('')
   const [userOpts, setUserOpts] = useState<SelectOption[]>([])
   const [consultantOpts, setConsultantOpts] = useState<SelectOption[]>([])
+  const [internOpts, setInternOpts] = useState<SelectOption[]>([])
   const [locationOpts, setLocationOpts] = useState<SelectOption[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -54,6 +55,9 @@ export function AssetCheckout() {
     consultantsApi.selectlist()
       .then((r) => setConsultantOpts(r.results || []))
       .catch(() => setConsultantOpts([]))
+    internsApi.selectlist()
+      .then((r) => setInternOpts(r.results || []))
+      .catch(() => setInternOpts([]))
   }, [])
 
   if (!asset) {
@@ -119,7 +123,7 @@ export function AssetCheckout() {
                   const body: Record<string, unknown> = { checkout_to_type: targetType }
                   if (targetType === 'employee') body.assigned_employee = Number(targetId)
                   if (targetType === 'user') body.assigned_user = Number(targetId)
-                  if (targetType === 'consultant') body.assigned_to = Number(targetId)
+                  if (targetType === 'consultant' || targetType === 'intern') body.assigned_to = Number(targetId)
                   if (targetType === 'location') body.assigned_location = Number(targetId)
                   if (targetType === 'asset') body.assigned_asset = Number(targetId)
                   if (note.trim()) body.note = note.trim()
@@ -145,6 +149,7 @@ export function AssetCheckout() {
                     ['employee', 'Employee'],
                     ['user', 'App user'],
                     ['consultant', 'Consultant'],
+                    ['intern', 'Intern'],
                     ['location', 'Location'],
                   ] as const).map(([t, label]) => (
                     <label key={t} className="radio">
@@ -176,12 +181,14 @@ export function AssetCheckout() {
                     placeholder={
                       targetType === 'user' ? 'Search user…'
                         : targetType === 'consultant' ? 'Search consultant…'
-                          : 'Search office, floor or space…'
+                          : targetType === 'intern' ? 'Search intern…'
+                            : 'Search office, floor or space…'
                     }
                     searchPlaceholder={
                       targetType === 'user' ? 'Type a user name…'
                         : targetType === 'consultant' ? 'Type a name or CON-0001…'
-                          : 'Type office, floor or cabin…'
+                          : targetType === 'intern' ? 'Type a name or INT-0001…'
+                            : 'Type office, floor or cabin…'
                     }
                     onSearch={targetType === 'location' ? (q) => {
                       mastersApi.locations(q)
@@ -191,8 +198,12 @@ export function AssetCheckout() {
                       consultantsApi.selectlist(q)
                         .then((r) => setConsultantOpts(r.results || []))
                         .catch(() => undefined)
+                    } : targetType === 'intern' ? (q) => {
+                      internsApi.selectlist(q)
+                        .then((r) => setInternOpts(r.results || []))
+                        .catch(() => undefined)
                     } : undefined}
-                    options={(targetType === 'user' ? userOpts : targetType === 'consultant' ? consultantOpts : locationOpts)
+                    options={(targetType === 'user' ? userOpts : targetType === 'consultant' ? consultantOpts : targetType === 'intern' ? internOpts : locationOpts)
                       .map((o) => ({ value: String(o.id), label: o.text }))}
                   />
                 )}
