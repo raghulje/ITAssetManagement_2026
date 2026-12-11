@@ -51,6 +51,11 @@ export function ensureConsultants(): Promise<void> {
           MODIFY COLUMN assigned_type ENUM('user','location','asset','employee','consultant') NULL
         `)
       }
+      await run(`
+        UPDATE consultants
+        SET consultant_code = CONCAT('CON-', LPAD(SUBSTRING(consultant_code, 5), 8, '0'))
+        WHERE consultant_code REGEXP '^CON-[0-9]{1,7}$'
+      `)
     }).catch((err) => {
       ready = null
       throw err
@@ -67,7 +72,7 @@ export async function nextConsultantCode(): Promise<string> {
     WHERE consultant_code REGEXP '^CON-[0-9]+$'
   `)
   const next = Number(row?.n || 0) + 1
-  return `CON-${String(next).padStart(4, '0')}`
+  return `CON-${String(next).padStart(8, '0')}`
 }
 
 export function consultantLabel(row: { first_name?: string | null; last_name?: string | null; consultant_code?: string | null }) {

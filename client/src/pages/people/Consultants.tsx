@@ -163,7 +163,7 @@ export function ConsultantForm() {
   return (
     <AppLayout
       title={isEdit ? 'Edit consultant' : 'New consultant'}
-      subtitle={code || 'ID is generated as CON-0001'}
+      subtitle={code || 'ID is generated as CON-00000001'}
       backTo="/consultants"
     >
       {error ? <div className="callout callout-danger"><p>{error}</p></div> : null}
@@ -174,7 +174,7 @@ export function ConsultantForm() {
         submitDisabled={busy}
       >
         {code ? <Field label="Consultant ID"><input className="form-control" value={code} readOnly disabled /></Field> : (
-          <p className="help-block">The consultant ID is created automatically, for example CON-0001.</p>
+          <p className="help-block">The consultant ID is created automatically, for example CON-00000001.</p>
         )}
         <Field label="First name" required>
           <input className="form-control" value={firstName} onChange={(e) => setFirstName(e.target.value)} required />

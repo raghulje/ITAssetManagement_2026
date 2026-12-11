@@ -35,6 +35,11 @@ export function ensureInterns(): Promise<void> {
           MODIFY COLUMN assigned_type ENUM('user','location','asset','employee','consultant','intern') NULL
         `)
       }
+      await run(`
+        UPDATE interns
+        SET intern_code = CONCAT('INT-', LPAD(SUBSTRING(intern_code, 5), 8, '0'))
+        WHERE intern_code REGEXP '^INT-[0-9]{1,7}$'
+      `)
     }).catch((err) => {
       ready = null
       throw err
@@ -51,7 +56,7 @@ export async function nextInternCode(): Promise<string> {
     WHERE intern_code REGEXP '^INT-[0-9]+$'
   `)
   const next = Number(row?.n || 0) + 1
-  return `INT-${String(next).padStart(4, '0')}`
+  return `INT-${String(next).padStart(8, '0')}`
 }
 
 export function internLabel(row: { first_name?: string | null; last_name?: string | null; intern_code?: string | null }) {

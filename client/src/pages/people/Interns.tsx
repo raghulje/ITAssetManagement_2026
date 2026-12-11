@@ -163,7 +163,7 @@ export function InternForm() {
   return (
     <AppLayout
       title={isEdit ? 'Edit intern' : 'New intern'}
-      subtitle={code || 'ID is generated as INT-0001'}
+      subtitle={code || 'ID is generated as INT-00000001'}
       backTo="/interns"
     >
       {error ? <div className="callout callout-danger"><p>{error}</p></div> : null}
@@ -174,7 +174,7 @@ export function InternForm() {
         submitDisabled={busy}
       >
         {code ? <Field label="Intern ID"><input className="form-control" value={code} readOnly disabled /></Field> : (
-          <p className="help-block">The intern ID is created automatically, for example INT-0001.</p>
+          <p className="help-block">The intern ID is created automatically, for example INT-00000001.</p>
         )}
         <Field label="First name" required>
           <input className="form-control" value={firstName} onChange={(e) => setFirstName(e.target.value)} required />
