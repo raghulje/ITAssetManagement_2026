@@ -8,11 +8,20 @@ import { logAction } from '../services/actionLog.js'
 import { transformAsset } from '../services/transformers.js'
 import { makeMultiUploader, makeUploader, recordUpload, storageRoot } from '../services/uploads.js'
 import { actorLabel, notifyWorkflow, resolveAssigneeEmail } from '../services/notify.js'
+import { assistantInsights, sendAssistantReport } from '../services/tagAssistant.js'
+import { addTagMessage, createTagThread, listTagThreads, readTagThread } from '../services/tagChats.js'
 import { actionLogDomainSql, assertRecordDomainAccess, inventoryDomainClause, loadItemDomain } from '../services/domainAuth.js'
 import { ASSET_AGE_DATE_SQL } from '../utils/period.js'
 import { ACTIVE_EMPLOYEE_SQL } from '../services/employeeStatus.js'
 
 export const reportsRouter = Router()
+
+reportsRouter.post('/assistant/send', sendAssistantReport)
+reportsRouter.get('/assistant/insights', async (req, res) => okItem(res, await assistantInsights(req)))
+reportsRouter.get('/assistant/threads', listTagThreads)
+reportsRouter.post('/assistant/threads', createTagThread)
+reportsRouter.get('/assistant/threads/:id', readTagThread)
+reportsRouter.post('/assistant/threads/:id/messages', addTagMessage)
 
 reportsRouter.get('/activity', async (req, res) => {
   const limit = Math.min(Number(req.query.limit) || 100, 500)

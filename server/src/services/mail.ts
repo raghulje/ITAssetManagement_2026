@@ -39,6 +39,7 @@ export type SendMailOpts = {
   emailType?: string
   relatedType?: string
   relatedId?: number
+  attachments?: { filename: string; content: Buffer; contentType?: string }[]
 }
 
 export async function sendMail(opts: SendMailOpts) {
@@ -74,6 +75,11 @@ export async function sendMail(opts: SendMailOpts) {
       subject: opts.subject,
       text: opts.text,
       html: opts.html || opts.text.replace(/\n/g, '<br/>'),
+      attachments: (opts.attachments || []).map((file) => ({
+        filename: file.filename,
+        content: file.content,
+        contentType: file.contentType,
+      })),
     })
     const accepted = (info.accepted || []).map((a) => String(a))
     const rejected = (info.rejected || []).map((a) => String(a))

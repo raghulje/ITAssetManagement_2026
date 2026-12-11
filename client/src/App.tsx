@@ -69,6 +69,7 @@ import {
   BatteryIssuesList, BatteryIssueDetail, BatteryIssueForm,
 } from './pages/battery/BatteryIssues'
 import { rememberLoginNext } from './utils/loginNext'
+import { MascotProvider, TagGuide } from './components/mascot/TagGuide'
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth()
@@ -109,6 +110,7 @@ export default function App() {
           <Route path="/asset/:token" element={<PublicAsset />} />
           <Route path="/*" element={
             <RequireAuth>
+              <MascotProvider>
               <Routes>
                 <Route path="/" element={<Dashboard />} />
                 <Route path="/hardware" element={<AssetsList />} />
@@ -251,6 +253,8 @@ export default function App() {
                 <Route path="/settings/email-logs" element={<RequireAdmin><EmailLogs /></RequireAdmin>} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
+              <TagGuide />
+              </MascotProvider>
             </RequireAuth>
           }
           />

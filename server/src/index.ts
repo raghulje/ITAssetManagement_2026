@@ -34,6 +34,12 @@ try {
   console.warn('ensureAssetDrafts failed:', e instanceof Error ? e.message : e)
 }
 try {
+  const { ensureTagChats } = await import('./services/tagChats.js')
+  await ensureTagChats()
+} catch (e) {
+  console.warn('ensureTagChats failed:', e instanceof Error ? e.message : e)
+}
+try {
   const { ensureInStockStatus } = await import('./services/statusLabels.js')
   await ensureInStockStatus()
 } catch (e) {

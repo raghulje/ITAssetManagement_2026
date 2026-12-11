@@ -5,6 +5,8 @@ import { AppSelect, Box, EmployeeSelect, Field } from '../../components/ui'
 import { consultantsApi, hardwareApi, internsApi, mastersApi, usersApi, type SelectOption } from '../../api/client'
 import { useToast } from '../../components/Toast'
 
+const tagAssignOnce = new Set<string>()
+
 function useAssetReturnPath(assetId: string | number) {
   const [params] = useSearchParams()
   const fromEmployeeId = params.get('from') === 'employee' ? params.get('employee_id') : null
@@ -21,7 +23,12 @@ export function AssetCheckout() {
   const { id } = useParams()
   const navigate = useNavigate()
   const toast = useToast()
+  const [params] = useSearchParams()
   const { returnQs, assetPath, afterActionPath } = useAssetReturnPath(id || '')
+  const tagType = params.get('tag_type') || ''
+  const tagId = params.get('tag_id') || ''
+  const tagLabel = params.get('tag_label') || ''
+  const tagApply = params.get('tag_apply') === '1'
   const [asset, setAsset] = useState<Record<string, unknown> | null>(null)
   const [targetType, setTargetType] = useState('employee')
   const [targetId, setTargetId] = useState('')
@@ -41,12 +48,14 @@ export function AssetCheckout() {
   useEffect(() => {
     usersApi.list({ limit: 100 })
       .then((r) => {
-        setUserOpts(
-          r.rows.map((u) => ({
-            id: Number(u.id),
-            text: String(u.name || `${u.first_name || ''} ${u.last_name || ''}`.trim()),
-          })),
-        )
+        const rows = r.rows.map((u) => ({
+          id: Number(u.id),
+          text: String(u.name || `${u.first_name || ''} ${u.last_name || ''}`.trim()),
+        }))
+        if (tagType === 'user' && tagId && tagLabel && !rows.some((row) => String(row.id) === tagId)) {
+          rows.unshift({ id: Number(tagId), text: tagLabel })
+        }
+        setUserOpts(rows)
       })
       .catch(() => setUserOpts([]))
     mastersApi.locations()
@@ -58,7 +67,62 @@ export function AssetCheckout() {
     internsApi.selectlist()
       .then((r) => setInternOpts(r.results || []))
       .catch(() => setInternOpts([]))
-  }, [])
+  }, [tagId, tagLabel, tagType])
+
+  useEffect(() => {
+    if (!tagId || !['employee', 'user', 'consultant', 'intern'].includes(tagType)) return
+    setTargetType(tagType)
+    setTargetId(tagId)
+    if (!tagLabel) return
+    if (tagType === 'consultant') {
+      setConsultantOpts((curr) => curr.some((row) => String(row.id) === tagId) ? curr : [{ id: Number(tagId), text: tagLabel }, ...curr])
+    }
+    if (tagType === 'intern') {
+      setInternOpts((curr) => curr.some((row) => String(row.id) === tagId) ? curr : [{ id: Number(tagId), text: tagLabel }, ...curr])
+    }
+  }, [tagId, tagLabel, tagType])
+
+  useEffect(() => {
+    if (!tagApply || !asset) return
+    const assetId = Number(asset.id || id)
+    const assetTag = String(asset.asset_tag || '')
+    const key = `${assetId}:${tagType}:${tagId}`
+    const already = asset.assigned_to as { id?: number; name?: string } | null
+    const allowed = Boolean((asset.available_actions as { checkout?: boolean } | undefined)?.checkout)
+    if (already) {
+      if (!tagAssignOnce.has(key)) {
+        tagAssignOnce.add(key)
+        window.dispatchEvent(new CustomEvent('tag-assign-result', {
+          detail: { ok: false, message: `${assetTag} is already assigned to ${String(already.name || 'someone')}.` },
+        }))
+      }
+      return
+    }
+    if (!allowed || !tagId || targetId !== tagId) return
+    const timer = window.setTimeout(async () => {
+      if (tagAssignOnce.has(key)) return
+      tagAssignOnce.add(key)
+      setBusy(true)
+      try {
+        const body: Record<string, unknown> = { checkout_to_type: tagType }
+        if (tagType === 'employee') body.assigned_employee = Number(tagId)
+        if (tagType === 'user') body.assigned_user = Number(tagId)
+        if (tagType === 'consultant' || tagType === 'intern') body.assigned_to = Number(tagId)
+        await hardwareApi.checkout(assetId, body)
+        toast.success('Asset assigned')
+        window.dispatchEvent(new CustomEvent('tag-assign-result', { detail: { ok: true } }))
+        navigate(`/hardware/${assetId}`)
+      } catch (err) {
+        tagAssignOnce.delete(key)
+        const message = err instanceof Error ? err.message : 'Assign failed'
+        setError(message)
+        window.dispatchEvent(new CustomEvent('tag-assign-result', { detail: { ok: false, message } }))
+      } finally {
+        setBusy(false)
+      }
+    }, 900)
+    return () => window.clearTimeout(timer)
+  }, [asset, id, navigate, tagApply, tagId, tagType, targetId, toast])
 
   if (!asset) {
     return (
@@ -110,7 +174,7 @@ export function AssetCheckout() {
           <Box title={`Asset Tag ${assetTag}`} type="primary">
             {error && <div className="callout callout-danger"><p>{error}</p></div>}
             <form
-              className="form-horizontal"
+              className={`form-horizontal${tagApply ? ' tag-cobrowse-target' : ''}`}
               onSubmit={async (e) => {
                 e.preventDefault()
                 setError('')
@@ -186,8 +250,8 @@ export function AssetCheckout() {
                     }
                     searchPlaceholder={
                       targetType === 'user' ? 'Type a user name…'
-                        : targetType === 'consultant' ? 'Type a name or CON-0001…'
-                          : targetType === 'intern' ? 'Type a name or INT-0001…'
+                        : targetType === 'consultant' ? 'Type a name or CON-00000001…'
+                          : targetType === 'intern' ? 'Type a name or INT-00000001…'
                             : 'Type office, floor or cabin…'
                     }
                     onSearch={targetType === 'location' ? (q) => {

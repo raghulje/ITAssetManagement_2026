@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useLocation } from 'react-router-dom'
+import { TagAssistant } from './TagAssistant'
 
 export type TagPose = 'stand' | 'hello' | 'cheer' | 'think' | 'point' | 'oops' | 'asks' | 'waits' | 'yes'
 
@@ -10,7 +12,6 @@ export type TagCue = {
   hold?: number
 }
 
-const TAP_POSES: TagPose[] = ['hello', 'cheer', 'think', 'point']
 const CONFETTI = ['#0f6b7a', '#2cc4d4', '#f59e0b', '#059669']
 
 const SetCueContext = createContext<(cue: TagCue | null) => void>(() => {})
@@ -36,7 +37,7 @@ function cueForRoute(pathname: string, search: string): TagCue {
     return {
       pose: 'stand',
       lines: [
-        "Hi, I'm Tag. I watch the asset register.",
+        "Hi, I'm Tag. Tap me to find an asset or send a report.",
         'The cards open the matching list.',
         'In Stock means ready to assign.',
         'Assigned means someone already has it.',
@@ -84,7 +85,7 @@ function cueForRoute(pathname: string, search: string): TagCue {
         'These assets already have someone.',
         'The name in Assigned To is the current holder.',
         'Unassign before you hand one to a new person.',
-        'A consultant shows as CON-0001. An intern shows as INT-0001.',
+        'A consultant shows as CON-00000001. An intern shows as INT-00000001.',
       ],
     }
   }
@@ -125,7 +126,7 @@ function cueForRoute(pathname: string, search: string): TagCue {
     return {
       pose: 'point',
       lines: [
-        'Consultants are numbered CON-0001. Interns are INT-0001.',
+        'Consultants are numbered CON-00000001. Interns are INT-00000001.',
         'The switch on the row marks them active or inactive.',
         'Inactive people drop out of Assign until you turn them back on.',
         'An asset they already hold stays with them.',
@@ -161,74 +162,86 @@ export function TagGuide() {
   const override = useContext(CueContext)
   const home = override || cueForRoute(pathname, search)
   const [burst, setBurst] = useState<Burst | null>(null)
-  const step = useRef(0)
+  const [open, setOpen] = useState(false)
+  const [mood, setMood] = useState<TagPose | null>(null)
   const taps = useRef<number[]>([])
   const timer = useRef<number | null>(null)
+  const close = useCallback(() => {
+    setOpen(false)
+    setMood(null)
+  }, [])
 
   useEffect(() => () => {
     if (timer.current) window.clearTimeout(timer.current)
   }, [])
 
   const shown = burst && burst.pose ? burst : null
-  const pose: TagPose = shown ? shown.pose : home.pose
-  const hold = home.hold ?? 2400
+  const pose: TagPose = shown ? shown.pose : (open ? (mood || 'asks') : home.pose)
 
   const onTap = () => {
     const now = Date.now()
     taps.current = [...taps.current.filter((t) => now - t < 1600), now]
     const dizzy = taps.current.length >= 4
     if (dizzy) taps.current = []
-    const n = step.current % TAP_POSES.length
-    if (!dizzy) step.current += 1
-    const bits = !dizzy && n === 1
-      ? Array.from({ length: 12 }, (_, i) => {
-          const angle = Math.random() * Math.PI * 2
-          const dist = 46 + 70 * Math.random()
-          return {
-            x: Math.cos(angle) * dist,
-            y: Math.sin(angle) * dist - 36,
-            r: 540 * Math.random(),
-            c: CONFETTI[i % CONFETTI.length],
-          }
-        })
-      : []
     setBurst({
       id: now,
-      pose: dizzy ? 'oops' : TAP_POSES[n],
+      pose: dizzy ? 'oops' : 'hello',
       anim: dizzy ? 'dizzy' : 'tap',
-      say: dizzy ? "Whoa, I'm dizzy!" : home.lines[n % home.lines.length],
-      bits,
+      say: dizzy ? "Whoa, I'm dizzy!" : '',
+      bits: dizzy ? [] : Array.from({ length: 8 }, (_, i) => {
+        const angle = Math.random() * Math.PI * 2
+        const dist = 36 + 48 * Math.random()
+        return {
+          x: Math.cos(angle) * dist,
+          y: Math.sin(angle) * dist - 28,
+          r: 540 * Math.random(),
+          c: CONFETTI[i % CONFETTI.length],
+        }
+      }),
     })
+    if (!dizzy) setOpen(true)
     if (timer.current) window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setBurst(null), hold)
+    timer.current = window.setTimeout(() => setBurst(null), dizzy ? 2400 : 700)
   }
 
-  return (
-    <button
-      type="button"
-      className={`tag-guide${home.glow && !shown ? ' is-glow' : ''}${pose === 'asks' ? ' is-ask' : ''}`}
-      data-pose={pose}
-      onClick={onTap}
-      aria-label="Tag, the asset guide. Tap for a tip."
-    >
-      <span className={`tag-guide__bob${shown ? ` is-${shown.anim}` : ' is-in'}`}>
-        <TagDrawing pose={pose} dizzy={shown?.anim === 'dizzy'} />
-      </span>
-      {shown ? (
-        <span className="tag-say" aria-live="polite">
-          <b>Tag</b>
-          {shown.say}
-        </span>
-      ) : null}
-      {shown?.bits.map((bit, i) => (
-        <i
-          key={`${shown.id}-${i}`}
-          className="tag-bit"
-          style={{ background: bit.c, ['--x' as string]: `${bit.x}px`, ['--y' as string]: `${bit.y}px`, ['--r' as string]: `${bit.r}deg` }}
+  const button = (
+    <>
+      {open ? (
+        <TagAssistant
+          onMood={setMood}
+          onClose={close}
         />
-      ))}
-    </button>
+      ) : null}
+      <button
+        type="button"
+        className={`tag-guide${home.glow && !open && !shown ? ' is-glow' : ''}${pose === 'asks' ? ' is-ask' : ''}${open ? ' is-open' : ''}`}
+        data-pose={pose}
+        onClick={onTap}
+        aria-label="Tag, the asset assistant. Open Tag."
+        aria-expanded={open}
+      >
+        <span className={`tag-guide__bob${shown ? ` is-${shown.anim}` : ' is-in'}`}>
+          <TagDrawing pose={pose} dizzy={shown?.anim === 'dizzy'} />
+        </span>
+        {!open && !shown?.say ? <span className="tag-guide__hint">Ask me</span> : null}
+        {shown?.say ? (
+          <span className="tag-say" aria-live="polite">
+            <b>Tag</b>
+            {shown.say}
+          </span>
+        ) : null}
+        {shown?.bits.map((bit, i) => (
+          <i
+            key={`${shown.id}-${i}`}
+            className="tag-bit"
+            style={{ background: bit.c, ['--x' as string]: `${bit.x}px`, ['--y' as string]: `${bit.y}px`, ['--r' as string]: `${bit.r}deg` }}
+          />
+        ))}
+      </button>
+    </>
   )
+  if (typeof document === 'undefined') return button
+  return createPortal(button, document.body)
 }
 
 function TagDrawing({ pose, dizzy }: { pose: TagPose; dizzy?: boolean }) {
@@ -261,7 +274,7 @@ function TagDrawing({ pose, dizzy }: { pose: TagPose; dizzy?: boolean }) {
   }
 
   return (
-    <svg className="tag-drawing" viewBox="0 0 160 176" width="118" height="130" aria-hidden>
+    <svg className="tag-drawing" viewBox="0 0 160 176" width="132" height="146" aria-hidden>
       <path d="M80 8c16 6 22 16 10 26" fill="none" stroke="#0f6b7a" strokeWidth="3" strokeLinecap="round" />
       {arm('l')}
       {arm('r')}
@@ -270,30 +283,40 @@ function TagDrawing({ pose, dizzy }: { pose: TagPose; dizzy?: boolean }) {
       <rect x="58" y="66" width="44" height="8" rx="4" fill="#0f6b7a" />
       {worried ? <path d="M62 84l10 5M98 84l-10 5" stroke="#14343a" strokeWidth="2.4" strokeLinecap="round" /> : null}
       {asking ? <path d="M64 82c4-5 8-5 12 0" fill="none" stroke="#14343a" strokeWidth="2.2" strokeLinecap="round" /> : null}
+      <path d="M98 42c16 4 24 16 18 28" fill="none" stroke="#0f6b7a" strokeWidth="3" strokeLinecap="round" />
+      <circle cx="114" cy="72" r="6" fill="#0f6b7a" />
+      <circle cx="114" cy="72" r="2.4" fill="#d7fbff" />
+      <ellipse cx="62" cy="108" rx="5" ry="2.4" fill="#f6c1c1" opacity="0.9" />
+      <ellipse cx="98" cy="108" rx="5" ry="2.4" fill="#f6c1c1" opacity="0.9" />
       <g className={sleepy ? 'is-sleepy' : undefined}>
         {dizzy
           ? (
             <>
-              <circle cx="68" cy="100" r="5" fill="none" stroke="#14343a" strokeWidth="2" />
-              <circle cx="92" cy="100" r="5" fill="none" stroke="#14343a" strokeWidth="2" />
+              <circle cx="68" cy="100" r="6" fill="#fff" stroke="#14343a" strokeWidth="1.4" />
+              <circle cx="92" cy="100" r="6" fill="#fff" stroke="#14343a" strokeWidth="1.4" />
+              <circle cx="68" cy="100" r="3.2" fill="none" stroke="#14343a" strokeWidth="1.4" />
+              <circle cx="92" cy="100" r="3.2" fill="none" stroke="#14343a" strokeWidth="1.4" />
             </>
           )
           : (
             <>
-              <ellipse cx="68" cy="100" rx="4.2" ry={sleepy ? 1.6 : thinking ? 3.2 : 4.6} fill="#14343a" />
-              <ellipse cx="92" cy="100" rx="4.2" ry={sleepy ? 1.6 : thinking ? 3.2 : 4.6} fill="#14343a" />
-              {happy ? <circle cx="69.4" cy="98.4" r="1.3" fill="#fff" /> : null}
+              <ellipse cx="68" cy="100" rx="7" ry={sleepy ? 2 : 6.2} fill="#fff" stroke="#14343a" strokeWidth="1.4" />
+              <ellipse cx="92" cy="100" rx="7" ry={sleepy ? 2 : 6.2} fill="#fff" stroke="#14343a" strokeWidth="1.4" />
+              <ellipse cx="68.4" cy="100.4" rx={thinking ? 2.2 : 3} ry={sleepy ? 1 : thinking ? 2.4 : 3.4} fill="#14343a" />
+              <ellipse cx="92.4" cy="100.4" rx={thinking ? 2.2 : 3} ry={sleepy ? 1 : thinking ? 2.4 : 3.4} fill="#14343a" />
+              <circle cx="69.6" cy="98.6" r="1.2" fill="#fff" />
+              <circle cx="93.6" cy="98.6" r="1.2" fill="#fff" />
             </>
           )}
       </g>
       {happy ? (
-        <path d="M70 112c3 6 17 6 20 0" fill="none" stroke="#0f6b7a" strokeWidth="2.4" strokeLinecap="round" />
+        <path d="M68 112c4 8 20 8 24 0" fill="none" stroke="#0f6b7a" strokeWidth="2.4" strokeLinecap="round" />
       ) : worried ? (
-        <path d="M72 118c3-5 13-5 16 0" fill="none" stroke="#0f6b7a" strokeWidth="2.4" strokeLinecap="round" />
+        <path d="M70 118c4-6 16-6 20 0" fill="none" stroke="#0f6b7a" strokeWidth="2.4" strokeLinecap="round" />
       ) : asking ? (
-        <circle cx="80" cy="116" r="3.2" fill="none" stroke="#0f6b7a" strokeWidth="2.2" />
+        <ellipse cx="80" cy="116" rx="4" ry="3.4" fill="none" stroke="#0f6b7a" strokeWidth="2.2" />
       ) : (
-        <path d="M72 114h16" stroke="#0f6b7a" strokeWidth="2.4" strokeLinecap="round" />
+        <path d="M70 114c3 5 17 5 20 0" fill="none" stroke="#0f6b7a" strokeWidth="2.4" strokeLinecap="round" />
       )}
       {pose === 'yes' ? <path d="M108 70l6 6 12-14" fill="none" stroke="#059669" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /> : null}
       <g fill="#0f6b7a">

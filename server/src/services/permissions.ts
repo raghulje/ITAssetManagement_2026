@@ -344,7 +344,10 @@ export function moduleGate(module: ModuleKey) {
   return (req: Request, res: Response, next: NextFunction) => {
     const path = `${req.baseUrl}${req.path}` || req.path || ''
     let action: ActionKey = 'view'
-    if (req.method === 'GET' || req.method === 'HEAD') {
+    const assistant = /\/assistant\b/i.test(path) || /\/assistant\b/i.test(req.path)
+    if (assistant) {
+      action = 'view'
+    } else if (req.method === 'GET' || req.method === 'HEAD') {
       action = 'view'
     } else if (req.method === 'DELETE') {
       action = 'delete'
@@ -361,6 +364,8 @@ export function moduleGate(module: ModuleKey) {
         action = 'view'
       } else if (/\/labels\b/i.test(path) || /\/labels\b/i.test(req.baseUrl || '') || /\/qr\/generate-missing\b/i.test(path)) {
         // Print label and bulk QR mint are not "create asset" — allow with view or edit
+        action = 'view'
+      } else if (/\/assistant\/send\b/i.test(path) || /\/assistant\/send\b/i.test(req.path)) {
         action = 'view'
       } else {
         action = 'create'
