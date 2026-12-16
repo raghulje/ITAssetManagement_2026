@@ -282,6 +282,8 @@ async function buildReport(req: Request, kind: string, query: string): Promise<B
   }
 }
 
+const BAR_COLORS = ['#17a2b4', '#f2761c', '#0c9f68', '#e5304a', '#0284c7', '#334155', '#2cc4d4', '#ffbe55']
+
 function htmlBars(report: Built) {
   if (report.rows.length < 2 || report.headers.length < 2) return ''
   const nums = report.rows.map((row) => Number(String(row[1]).replace(/[^0-9.-]/g, '')))
@@ -289,8 +291,9 @@ function htmlBars(report: Built) {
   const max = Math.max(...nums, 1)
   return report.rows.map((row, i) => {
     const width = Math.max(4, Math.round((nums[i] / max) * 100))
+    const color = BAR_COLORS[i % BAR_COLORS.length]
     return `<p style="margin:8px 0 12px;font-size:13px;">${esc(row[0])} <b>${esc(row[1])}</b><br/>
-      <span style="display:inline-block;height:12px;width:${width}%;min-width:8px;background:#0f6b7a;border-radius:8px;"></span></p>`
+      <span style="display:inline-block;height:12px;width:${width}%;min-width:8px;background:${color};border-radius:8px;"></span></p>`
   }).join('')
 }
 

@@ -99,6 +99,17 @@ employeesRouter.get('/', async (req, res) => {
   if (req.query.active === '0' || req.query.active === 'false') {
     sql += ` AND NOT ${ACTIVE_EMPLOYEE_SQL}`
   }
+  if (req.query.exiting === '1' || req.query.exiting === 'true') {
+    sql += ` AND date_of_exit IS NOT NULL
+      AND DATE(date_of_exit) >= CURDATE()
+      AND DATE(date_of_exit) <= DATE_ADD(CURDATE(), INTERVAL 7 DAY)
+      AND EXISTS (
+        SELECT 1 FROM assets a
+        WHERE a.deleted_at IS NULL
+          AND a.assigned_type = 'employee'
+          AND a.assigned_to = employees.id
+      )`
+  }
   if (q) {
     sql += ` AND (
       employee_code LIKE ? OR first_name LIKE ? OR last_name LIKE ? OR email LIKE ?
@@ -223,6 +234,38 @@ employeesRouter.post('/sync-masters', async (req, res) => {
   }
 })
 
+employeesRouter.get('/clearance', async (req, res) => {
+  const domain = await inventoryDomainClause(req.user?.permissions, req.query.domain || req.query.domain_id, 'a')
+  const rows = await all<Record<string, unknown>>(`
+    SELECT e.*,
+      (
+        SELECT COUNT(*) FROM assets a
+        WHERE a.deleted_at IS NULL
+          AND a.assigned_type = 'employee'
+          AND a.assigned_to = e.id
+          ${domain.sql}
+      ) AS outstanding_assets
+    FROM employees e
+    WHERE e.deleted_at IS NULL
+      AND e.date_of_exit IS NOT NULL
+      AND DATE(e.date_of_exit) >= CURDATE()
+      AND DATE(e.date_of_exit) <= DATE_ADD(CURDATE(), INTERVAL 7 DAY)
+      AND EXISTS (
+        SELECT 1 FROM assets a
+        WHERE a.deleted_at IS NULL
+          AND a.assigned_type = 'employee'
+          AND a.assigned_to = e.id
+          ${domain.sql}
+      )
+    ORDER BY e.date_of_exit ASC, e.first_name ASC, e.last_name ASC
+    LIMIT 200
+  `, [...domain.params, ...domain.params])
+  return okList(res, rows.map((row) => ({
+    ...transformEmployee(row),
+    outstanding_assets: Number(row.outstanding_assets || 0),
+  })))
+})
+
 employeesRouter.get('/:id', async (req, res) => {
   const emp = await loadEmployee(Number(req.params.id))
   if (!emp) return fail(res, 'Employee not found', 404)
@@ -249,6 +292,26 @@ employeesRouter.get('/:id/assignments', async (req, res) => {
     req.query.domain || req.query.domain_id,
   )
   return okItem(res, result)
+})
+
+employeesRouter.post('/:id/clearance/recover', async (req, res) => {
+  const id = Number(req.params.id)
+  const emp = await loadEmployee(id)
+  if (!emp) return fail(res, 'Employee not found', 404)
+  try {
+    const { recoverEmployeeClearance } = await import('../services/exitClearance.js')
+    const result = await recoverEmployeeClearance({
+      employeeId: id,
+      permissions: req.user?.permissions,
+      domain: req.body?.domain || req.query.domain || req.query.domain_id,
+      userId: req.user?.id,
+      items: Array.isArray(req.body?.items) ? req.body.items : null,
+      defaultNote: String(req.body?.note || 'Exit clearance recovery').trim() || 'Exit clearance recovery',
+    })
+    return okMessage(res, `Recovered ${result.recovered} item(s)`, result)
+  } catch (e) {
+    return fail(res, e instanceof Error ? e.message : 'Clearance recovery failed', 500)
+  }
 })
 
 employeesRouter.get('/:id/assignment-history', async (req, res) => {

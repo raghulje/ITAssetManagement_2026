@@ -142,7 +142,10 @@ export const hardwareApi = {
         id: number
         label: string
         serial: string
+        asset_tag: string
         order_number: string
+        company_id: number | null
+        legal_entity_id: number | null
         created_by: number | null
         created_by_name: string
         created_at: string | null
@@ -302,6 +305,13 @@ export type DashCharts = {
   trend: DashTrendPoint[]
 }
 
+export type MorningTriageCounts = {
+  exiting_staff: number
+  incomplete_drafts: number
+  battery_alerts: number
+  rtd: number
+}
+
 export const dashboardApi = {
   counts: (params: Record<string, string | number | undefined> = {}) => {
     const q = new URLSearchParams()
@@ -319,10 +329,26 @@ export const dashboardApi = {
     const qs = q.toString()
     return api<DashCharts>(`/dashboard/charts${qs ? `?${qs}` : ''}`)
   },
+  triage: (params: Record<string, string | number | undefined> = {}) => {
+    const q = new URLSearchParams()
+    Object.entries(withActiveDomain(params)).forEach(([k, v]) => {
+      if (v !== undefined && v !== '') q.set(k, String(v))
+    })
+    const qs = q.toString()
+    return api<MorningTriageCounts>(`/dashboard/triage${qs ? `?${qs}` : ''}`)
+  },
 }
 
 export const reportsApi = {
   activity: () => api<ApiList<Record<string, unknown>>>('/reports/activity'),
+  triage: (params: Record<string, string | number | undefined> = {}) => {
+    const q = new URLSearchParams()
+    Object.entries(withActiveDomain(params)).forEach(([k, v]) => {
+      if (v !== undefined && v !== '') q.set(k, String(v))
+    })
+    const qs = q.toString()
+    return api<MorningTriageCounts>(`/reports/triage${qs ? `?${qs}` : ''}`)
+  },
 }
 
 export type SelectOption = { id: number; text: string; code?: string | null; company_id?: number }

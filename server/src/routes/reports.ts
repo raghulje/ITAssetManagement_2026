@@ -23,6 +23,16 @@ reportsRouter.post('/assistant/threads', createTagThread)
 reportsRouter.get('/assistant/threads/:id', readTagThread)
 reportsRouter.post('/assistant/threads/:id/messages', addTagMessage)
 
+reportsRouter.get('/triage', async (req, res) => {
+  const { getMorningTriage } = await import('../services/morningTriage.js')
+  const counts = await getMorningTriage({
+    permissions: req.user?.permissions,
+    userId: req.user?.id,
+    domain: req.query.domain || req.query.domain_id,
+  })
+  return okItem(res, counts)
+})
+
 reportsRouter.get('/activity', async (req, res) => {
   const limit = Math.min(Number(req.query.limit) || 100, 500)
   const action = String(req.query.action_type || '')
@@ -541,6 +551,16 @@ maintenancesRouter.delete('/:id', async (req, res) => {
 })
 
 export const dashboardRouter = Router()
+
+dashboardRouter.get('/triage', async (req, res) => {
+  const { getMorningTriage } = await import('../services/morningTriage.js')
+  const counts = await getMorningTriage({
+    permissions: req.user?.permissions,
+    userId: req.user?.id,
+    domain: req.query.domain || req.query.domain_id,
+  })
+  return okItem(res, counts)
+})
 
 dashboardRouter.get('/', async (req, res) => {
   const companyId = req.query.company_id ? Number(req.query.company_id) : null

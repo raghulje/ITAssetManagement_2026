@@ -12,7 +12,7 @@ export type TagCue = {
   hold?: number
 }
 
-const CONFETTI = ['#0f6b7a', '#2cc4d4', '#f59e0b', '#059669']
+const CONFETTI = ['#17a2b4', '#0f6b7a', '#5fe0e6', '#f2761c', '#0c9f68']
 
 const SetCueContext = createContext<(cue: TagCue | null) => void>(() => {})
 const CueContext = createContext<TagCue | null>(null)
@@ -52,7 +52,7 @@ function cueForRoute(pathname: string, search: string): TagCue {
         'Asset type, manufacturer, model, and status come first.',
         'Purchase Cost is required. The PO number can wait.',
         'Company or legal entity builds the asset tag.',
-        'I never press Save for you.',
+        'I type on the form; you still choose Save draft or Create.',
       ],
     }
   }
@@ -156,6 +156,7 @@ function cueForRoute(pathname: string, search: string): TagCue {
 }
 
 type Burst = { id: number; pose: TagPose; anim: 'tap' | 'dizzy'; say: string; bits: { x: number; y: number; r: number; c: string }[] }
+type Fanfare = { id: number; title: string; detail: string }
 
 export function TagGuide() {
   const { pathname, search } = useLocation()
@@ -164,8 +165,10 @@ export function TagGuide() {
   const [burst, setBurst] = useState<Burst | null>(null)
   const [open, setOpen] = useState(false)
   const [mood, setMood] = useState<TagPose | null>(null)
+  const [fanfare, setFanfare] = useState<Fanfare | null>(null)
   const taps = useRef<number[]>([])
   const timer = useRef<number | null>(null)
+  const fanTimer = useRef<number | null>(null)
   const close = useCallback(() => {
     setOpen(false)
     setMood(null)
@@ -173,6 +176,22 @@ export function TagGuide() {
 
   useEffect(() => () => {
     if (timer.current) window.clearTimeout(timer.current)
+    if (fanTimer.current) window.clearTimeout(fanTimer.current)
+  }, [])
+
+  useEffect(() => {
+    const onCelebrate = (event: Event) => {
+      const detail = (event as CustomEvent<{ title?: string; detail?: string }>).detail || {}
+      if (fanTimer.current) window.clearTimeout(fanTimer.current)
+      setFanfare({
+        id: Date.now(),
+        title: detail.title || 'Done',
+        detail: detail.detail || '',
+      })
+      fanTimer.current = window.setTimeout(() => setFanfare(null), 5200)
+    }
+    window.addEventListener('tag-celebrate', onCelebrate)
+    return () => window.removeEventListener('tag-celebrate', onCelebrate)
   }, [])
 
   const shown = burst && burst.pose ? burst : null
@@ -212,9 +231,22 @@ export function TagGuide() {
           onClose={close}
         />
       ) : null}
+      {fanfare ? (
+        <div className="tag-fanfare" role="status" onClick={() => setFanfare(null)}>
+          <div className="tag-fanfare__runner" key={fanfare.id}>
+            <span className="tag-fanfare__stride">
+              <TagDrawing pose="cheer" />
+            </span>
+          </div>
+          <div className="tag-fanfare__banner">
+            <b>{fanfare.title}</b>
+            {fanfare.detail ? <span>{fanfare.detail}</span> : null}
+          </div>
+        </div>
+      ) : null}
       <button
         type="button"
-        className={`tag-guide${home.glow && !open && !shown ? ' is-glow' : ''}${pose === 'asks' ? ' is-ask' : ''}${open ? ' is-open' : ''}`}
+        className={`tag-guide${home.glow && !open && !shown ? ' is-glow' : ''}${pose === 'asks' ? ' is-ask' : ''}${open ? ' is-open' : ''}${fanfare ? ' is-away' : ''}`}
         data-pose={pose}
         onClick={onTap}
         aria-label="Tag, the asset assistant. Open Tag."
@@ -245,86 +277,15 @@ export function TagGuide() {
 }
 
 function TagDrawing({ pose, dizzy }: { pose: TagPose; dizzy?: boolean }) {
-  const sleepy = pose === 'waits'
-  const worried = pose === 'oops'
-  const happy = pose === 'cheer' || pose === 'yes' || pose === 'hello'
-  const thinking = pose === 'think'
-  const asking = pose === 'asks'
-  const arm = (side: 'l' | 'r') => {
-    const left = side === 'l'
-    let rotate = left ? 12 : -12
-    if (pose === 'hello' && !left) rotate = -38
-    if (pose === 'cheer') rotate = -55
-    if (pose === 'think' && !left) rotate = -28
-    if (pose === 'point' && left) rotate = -30
-    if (pose === 'asks' && left) rotate = -34
-    if (pose === 'yes') rotate = left ? -50 : -18
-    if (pose === 'oops' || pose === 'waits') rotate = left ? 4 : -4
-    const x = left ? 44 : 116
-    const wave = !left && pose === 'hello'
-    const length = 16
-    return (
-      <g className={wave ? 'tag-wave' : undefined}>
-        <g transform={`translate(${x} 108) rotate(${rotate})`}>
-          <rect x={left ? -length : 0} y="-4" width={length} height="8" rx="4" fill="#0f6b7a" />
-          <circle cx={left ? -length : length} cy="0" r="5" fill="#134e59" />
-        </g>
-      </g>
-    )
-  }
-
   return (
-    <svg className="tag-drawing" viewBox="0 0 160 176" width="132" height="146" aria-hidden>
-      <path d="M80 8c16 6 22 16 10 26" fill="none" stroke="#0f6b7a" strokeWidth="3" strokeLinecap="round" />
-      {arm('l')}
-      {arm('r')}
-      <rect x="46" y="34" width="68" height="118" rx="18" fill="#f3fbfc" stroke="#0f6b7a" strokeWidth="3" />
-      <circle cx="80" cy="52" r="7" fill="#fff" stroke="#0f6b7a" strokeWidth="3" />
-      <rect x="58" y="66" width="44" height="8" rx="4" fill="#0f6b7a" />
-      {worried ? <path d="M62 84l10 5M98 84l-10 5" stroke="#14343a" strokeWidth="2.4" strokeLinecap="round" /> : null}
-      {asking ? <path d="M64 82c4-5 8-5 12 0" fill="none" stroke="#14343a" strokeWidth="2.2" strokeLinecap="round" /> : null}
-      <path d="M98 42c16 4 24 16 18 28" fill="none" stroke="#0f6b7a" strokeWidth="3" strokeLinecap="round" />
-      <circle cx="114" cy="72" r="6" fill="#0f6b7a" />
-      <circle cx="114" cy="72" r="2.4" fill="#d7fbff" />
-      <ellipse cx="62" cy="108" rx="5" ry="2.4" fill="#f6c1c1" opacity="0.9" />
-      <ellipse cx="98" cy="108" rx="5" ry="2.4" fill="#f6c1c1" opacity="0.9" />
-      <g className={sleepy ? 'is-sleepy' : undefined}>
-        {dizzy
-          ? (
-            <>
-              <circle cx="68" cy="100" r="6" fill="#fff" stroke="#14343a" strokeWidth="1.4" />
-              <circle cx="92" cy="100" r="6" fill="#fff" stroke="#14343a" strokeWidth="1.4" />
-              <circle cx="68" cy="100" r="3.2" fill="none" stroke="#14343a" strokeWidth="1.4" />
-              <circle cx="92" cy="100" r="3.2" fill="none" stroke="#14343a" strokeWidth="1.4" />
-            </>
-          )
-          : (
-            <>
-              <ellipse cx="68" cy="100" rx="7" ry={sleepy ? 2 : 6.2} fill="#fff" stroke="#14343a" strokeWidth="1.4" />
-              <ellipse cx="92" cy="100" rx="7" ry={sleepy ? 2 : 6.2} fill="#fff" stroke="#14343a" strokeWidth="1.4" />
-              <ellipse cx="68.4" cy="100.4" rx={thinking ? 2.2 : 3} ry={sleepy ? 1 : thinking ? 2.4 : 3.4} fill="#14343a" />
-              <ellipse cx="92.4" cy="100.4" rx={thinking ? 2.2 : 3} ry={sleepy ? 1 : thinking ? 2.4 : 3.4} fill="#14343a" />
-              <circle cx="69.6" cy="98.6" r="1.2" fill="#fff" />
-              <circle cx="93.6" cy="98.6" r="1.2" fill="#fff" />
-            </>
-          )}
-      </g>
-      {happy ? (
-        <path d="M68 112c4 8 20 8 24 0" fill="none" stroke="#0f6b7a" strokeWidth="2.4" strokeLinecap="round" />
-      ) : worried ? (
-        <path d="M70 118c4-6 16-6 20 0" fill="none" stroke="#0f6b7a" strokeWidth="2.4" strokeLinecap="round" />
-      ) : asking ? (
-        <ellipse cx="80" cy="116" rx="4" ry="3.4" fill="none" stroke="#0f6b7a" strokeWidth="2.2" />
-      ) : (
-        <path d="M70 114c3 5 17 5 20 0" fill="none" stroke="#0f6b7a" strokeWidth="2.4" strokeLinecap="round" />
-      )}
-      {pose === 'yes' ? <path d="M108 70l6 6 12-14" fill="none" stroke="#059669" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /> : null}
-      <g fill="#0f6b7a">
-        {[0, 1, 2, 3, 4, 5, 6].map((i) => (
-          <rect key={i} x={58 + i * 6} y="136" width={i % 2 ? 2 : 3} height="10" rx="0.5" />
-        ))}
-      </g>
-    </svg>
+    <img
+      className={`tag-drawing${dizzy ? ' is-dizzy' : ''}${pose === 'hello' || pose === 'cheer' ? ' is-wave' : ''}`}
+      src="/art/tag-mascot.png?v=3"
+      alt=""
+      width={112}
+      height={112}
+      draggable={false}
+    />
   )
 }
 

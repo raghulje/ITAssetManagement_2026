@@ -603,12 +603,18 @@ export function PageForm({
   cancelTo,
   submitLabel = 'Save',
   submitDisabled = false,
+  onSaveDraft,
+  draftLabel = 'Save draft',
+  draftDisabled = false,
 }: {
   children: ReactNode
   onSubmit?: () => void
   cancelTo: string
   submitLabel?: string
   submitDisabled?: boolean
+  onSaveDraft?: () => void
+  draftLabel?: string
+  draftDisabled?: boolean
 }) {
   return (
     <form
@@ -628,7 +634,18 @@ export function PageForm({
         type="primary"
         tools={
           <>
-            <button type="submit" className="btn btn-theme btn-sm" disabled={submitDisabled}>
+            {onSaveDraft ? (
+              <button
+                type="button"
+                className="btn btn-default btn-sm"
+                data-testid="asset-form-save-draft"
+                disabled={draftDisabled || submitDisabled}
+                onClick={() => onSaveDraft()}
+              >
+                <i className="fas fa-save" /> {draftLabel}
+              </button>
+            ) : null}
+            <button type="submit" className="btn btn-theme btn-sm" data-testid="asset-form-submit" disabled={submitDisabled}>
               <i className="fas fa-check" /> {submitLabel}
             </button>
             <Link to={cancelTo} className="btn btn-default btn-sm">Cancel</Link>
@@ -639,7 +656,18 @@ export function PageForm({
           {children}
         </div>
         <div className="box-footer page-form-actions">
-          <button type="submit" className="btn btn-theme" disabled={submitDisabled}>
+          {onSaveDraft ? (
+            <button
+              type="button"
+              className="btn btn-default"
+              data-testid="asset-form-save-draft"
+              disabled={draftDisabled || submitDisabled}
+              onClick={() => onSaveDraft()}
+            >
+              <i className="fas fa-save" /> {draftLabel}
+            </button>
+          ) : null}
+          <button type="submit" className="btn btn-theme" data-testid="asset-form-submit" disabled={submitDisabled}>
             <i className="fas fa-check" /> {submitLabel}
           </button>
           <Link to={cancelTo} className="btn btn-default">Cancel</Link>
@@ -650,15 +678,20 @@ export function PageForm({
 }
 
 export function Field({
-  label, children, required, full,
+  label, children, required, full, tagField,
 }: {
   label: string
   children: ReactNode
   required?: boolean
   full?: boolean
+  tagField?: string
 }) {
   return (
-    <div className={`form-group${full ? ' is-full' : ''}`}>
+    <div
+      className={`form-group${full ? ' is-full' : ''}`}
+      data-tag-field={tagField || undefined}
+      data-testid={tagField ? `asset-form-${tagField}` : undefined}
+    >
       <label className={`control-label ${required ? 'required' : ''}`}>{label}</label>
       <div className="form-control-wrap">{children}</div>
     </div>

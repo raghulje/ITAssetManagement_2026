@@ -17,6 +17,8 @@ import type { CaptureRow } from '../../components/QrAssetCapturePanel'
 
 type TabId = 'overview' | 'details' | 'attachments' | 'history' | 'agent' | 'maintenance' | 'captures'
 
+const tagPrintOnce = new Set<string>()
+
 type AgentStatus = {
   registered?: boolean
   presence?: string
@@ -123,6 +125,18 @@ export default function AssetDetail() {
   }, [params])
 
   useEffect(() => {
+    if (tab !== 'captures') return
+    const timer = window.setTimeout(() => {
+      const el = document.querySelector('.vad-page .vad-panel, .vad-page [class*="capture"]') as HTMLElement | null
+      const target = el || document.querySelector('.vad-page') as HTMLElement | null
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      target?.classList.add('tag-field-active')
+      window.setTimeout(() => target?.classList.remove('tag-field-active'), 1200)
+    }, 200)
+    return () => window.clearTimeout(timer)
+  }, [tab, id])
+
+  useEffect(() => {
     if (tab !== 'agent' || !id) return
     const t = window.setInterval(() => loadAgent(), 8000)
     return () => window.clearInterval(t)
@@ -145,6 +159,15 @@ export default function AssetDetail() {
       setMsg(e instanceof Error ? e.message : 'Print label failed')
     }
   }
+
+  useEffect(() => {
+    if (!id || !asset || params.get('tag_print') !== '1') return
+    const key = String(id)
+    if (tagPrintOnce.has(key)) return
+    tagPrintOnce.add(key)
+    const timer = window.setTimeout(() => { void printLabel() }, 700)
+    return () => window.clearTimeout(timer)
+  }, [id, asset, params])
 
   const requestAgentScan = async () => {
     if (!id) return
@@ -252,10 +275,12 @@ export default function AssetDetail() {
     { id: 'history', label: 'Activity', count: history.length || undefined },
   ]
 
+  const tagGuide = params.get('tag_print') === '1' || params.get('tab') === 'captures'
+
   return (
     <AppLayout title={String(a.asset_tag || 'Asset')} hideHeader>
       {msg ? <div className="callout callout-info"><p>{msg}</p></div> : null}
-      <div className="vad-page">
+      <div className={`vad-page${tagGuide ? ' tag-cobrowse-target' : ''}`}>
         <AssetRecordHero
           asset={a}
           imageUrl={imageUrl}

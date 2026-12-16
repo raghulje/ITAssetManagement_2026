@@ -124,7 +124,7 @@ export function AuditDue() {
                 <td>{String(a.name || '')}</td>
                 <td>{nestName(a.location)}</td>
                 <td>{String((a.next_audit_date as { formatted?: string })?.formatted || a.next_audit_date || '')}</td>
-                <td><Link to={`/hardware/${a.id}/audit`} className="btn btn-sm btn-default">Audit</Link></td>
+                <td><Link to={`/hardware/${a.id}`} className="btn btn-sm btn-default">Open asset</Link></td>
               </tr>
             ))}
           </tbody>

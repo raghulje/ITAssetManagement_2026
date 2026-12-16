@@ -268,6 +268,58 @@ export function AppSelect({
     setQuery('')
   }
 
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
+  const optionsRef = useRef(options)
+  optionsRef.current = options
+
+  useEffect(() => {
+    const node = rootRef.current
+    if (!node) return
+    const onDrive = (event: Event) => {
+      if (disabled) return
+      const detail = (event as CustomEvent<{ action?: string; value?: string; label?: string }>).detail || {}
+      if (detail.action === 'open') {
+        setOpen(true)
+        return
+      }
+      if (detail.action === 'close') {
+        setOpen(false)
+        setQuery('')
+        return
+      }
+      if (detail.action === 'pick') {
+        const list = optionsRef.current
+        let match = detail.value ? list.find((o) => o.value === detail.value) : undefined
+        if (!match && detail.label) {
+          const needle = detail.label.toLowerCase().trim()
+          match = list.find((o) => o.label.toLowerCase().trim() === needle)
+            || list.find((o) => o.label.toLowerCase().startsWith(needle) || needle.startsWith(o.label.toLowerCase().split(/[\s·,/(-]/)[0] || ''))
+            || list.find((o) => o.label.toLowerCase().includes(needle))
+        }
+        if (!match) return
+        const chosen = match
+        setOpen(true)
+        window.setTimeout(() => {
+          const buttons = Array.from(document.querySelectorAll('.app-select-menu--portal .app-select-option')) as HTMLElement[]
+          const btn = buttons.find((b) => b.textContent?.toLowerCase().includes(chosen.label.toLowerCase().slice(0, 12)))
+            || buttons.find((b) => b.getAttribute('aria-selected') === 'true')
+          btn?.classList.add('is-tag-pick')
+          btn?.scrollIntoView({ block: 'nearest' })
+          window.setTimeout(() => {
+            btn?.classList.remove('is-tag-pick')
+            selectedRef.current = chosen
+            onChangeRef.current(chosen.value)
+            setOpen(false)
+            setQuery('')
+          }, 280)
+        }, 60)
+      }
+    }
+    node.addEventListener('tag-select-drive', onDrive as EventListener)
+    return () => node.removeEventListener('tag-select-drive', onDrive as EventListener)
+  }, [disabled])
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (disabled) return
     if (!open && (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ')) {
@@ -297,6 +349,7 @@ export function AppSelect({
     <div
       className={`app-select ${open ? 'is-open' : ''} ${disabled ? 'is-disabled' : ''} ${className}`.trim()}
       ref={rootRef}
+      data-tag-select="1"
       onKeyDown={onKeyDown}
     >
       {name ? <input type="hidden" name={name} value={value} required={required && !value} /> : null}

@@ -15,6 +15,7 @@ type Props = {
   allowEmpty?: boolean
   emptyLabel?: string
   disabled?: boolean
+  tagField?: string
 }
 
 /** Select tied to a master, with inline “Add new” for user-created entries */
@@ -30,6 +31,7 @@ export function MasterSelect({
   allowEmpty = true,
   emptyLabel = '—',
   disabled,
+  tagField,
 }: Props) {
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
@@ -69,7 +71,7 @@ export function MasterSelect({
   }
 
   return (
-    <Field label={label} required={required}>
+    <Field label={label} required={required} tagField={tagField}>
       <div className="master-select-row">
         <AppSelect
           value={value}

@@ -11,10 +11,12 @@ import SerialDuplicates from './pages/assets/SerialDuplicates'
 import { AssetCheckout, AssetCheckin } from './pages/assets/AssetCheckout'
 import AssetTransfer from './pages/assets/AssetTransfer'
 import {
-  // AssetAudit, AuditDue, BulkAudit, // Audit feature — restore when needed
+  // AssetAudit, BulkAudit, // Per-asset / bulk audit — restore when needed
+  AuditDue,
   EolDue, CheckinDue, QuickscanCheckin, BulkCheckout,
   RequestedAssets, Maintenances, MaintenanceForm, ImportHistory,
 } from './pages/assets/AssetExtras'
+import { CommandBar } from './components/CommandBar'
 import AgentActivity from './pages/assets/AgentActivity'
 import { LicensesList, LicenseDetail, LicenseForm, LicenseCheckout } from './pages/inventory/Licenses'
 import {
@@ -29,6 +31,7 @@ import { InternForm, InternsList } from './pages/people/Interns'
 import {
   EmployeesList, EmployeeDetail, EmployeeForm, EmployeeImport,
 } from './pages/employees/Employees'
+import { EmployeeClearanceDetail, EmployeeClearanceList } from './pages/employees/EmployeeClearance'
 import {
   ModelsList, ModelDetail, ModelForm,
   AssetTypesList, AssetTypeForm,
@@ -61,8 +64,7 @@ import BatterySettings from './pages/settings/BatterySettings'
 import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordReset'
 import SsoCallback from './pages/SsoCallback'
 import PublicAsset from './pages/assets/PublicAsset'
-// Scan module hidden — restore with the /scan route.
-// import AssetScanner from './pages/assets/AssetScanner'
+import AssetScanner from './pages/assets/AssetScanner'
 import LabelsModule from './pages/labels/LabelsModule'
 import LogoutPage from './pages/Logout'
 import {
@@ -114,15 +116,13 @@ export default function App() {
               <Routes>
                 <Route path="/" element={<Dashboard />} />
                 <Route path="/hardware" element={<AssetsList />} />
-                {/* Scan module hidden — restore when the scanner is configured.
                 <Route path="/scan" element={<AssetScanner />} />
-                */}
                 <Route path="/labels" element={<LabelsModule />} />
                 <Route path="/hardware/create" element={<AssetForm />} />
                 <Route path="/hardware/latest-data" element={<LatestAssetCompare />} />
                 <Route path="/hardware/serial-duplicates" element={<SerialDuplicates />} />
-                {/* Audit feature — restore when needed
                 <Route path="/hardware/audit/due" element={<AuditDue />} />
+                {/* Bulk / per-asset audit pages — restore when needed
                 <Route path="/hardware/bulkaudit" element={<BulkAudit />} />
                 <Route path="/hardware/:id/audit" element={<AssetAudit />} />
                 */}
@@ -181,6 +181,8 @@ export default function App() {
                 <Route path="/employees" element={<EmployeesList />} />
                 <Route path="/employees/import" element={<EmployeeImport />} />
                 <Route path="/employees/create" element={<EmployeeForm />} />
+                <Route path="/employees/clearance" element={<EmployeeClearanceList />} />
+                <Route path="/employees/:id/clearance" element={<EmployeeClearanceDetail />} />
                 <Route path="/employees/:id" element={<EmployeeDetail />} />
                 <Route path="/employees/:id/edit" element={<EmployeeForm />} />
                 <Route path="/battery-issues" element={<BatteryIssuesList />} />
@@ -254,6 +256,7 @@ export default function App() {
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
               <TagGuide />
+              <CommandBar />
               </MascotProvider>
             </RequireAuth>
           }

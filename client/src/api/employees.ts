@@ -32,6 +32,15 @@ export const employeesApi = {
     api<{ rows: Record<string, unknown>[]; summary: { total: number; it: number; admin: number } }>(
       `/employees/${id}/assignments${qs(params)}`,
     ),
+  clearanceList: (params: Record<string, string | number | undefined> = {}) =>
+    api<{ total: number; rows: Record<string, unknown>[] }>(`/employees/clearance${qs(params)}`),
+  recoverClearance: (id: number | string, body: unknown) =>
+    api<{ status: string; messages: string[]; payload: {
+      recovered: number
+      skipped: number
+      failed: Array<{ module: string; item_id: number; error: string }>
+      remaining: number
+    } }>(`/employees/${id}/clearance/recover`, { method: 'POST', json: body }),
   assignmentHistory: (id: number | string, params: Record<string, string | number | undefined> = {}) =>
     api<ApiList<Record<string, unknown>>>(`/employees/${id}/assignment-history${qs(params)}`),
   history: (id: number | string) => api<ApiList<Record<string, unknown>>>(`/employees/${id}/history`),

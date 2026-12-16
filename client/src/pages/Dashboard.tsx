@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import AppLayout from '../layout/AppLayout'
 import { AppSelect, SmallBox, StatusBadge } from '../components/ui'
 import {
@@ -11,6 +11,7 @@ import {
   hardwareApi,
   licensesApi,
   mastersApi,
+  type MorningTriageCounts,
   type SelectOption,
 } from '../api/client'
 import { employeesApi } from '../api/employees'
@@ -102,11 +103,21 @@ function nestName(v: unknown) {
   return v != null && v !== '' ? String(v) : '—'
 }
 
+const emptyTriage: MorningTriageCounts = {
+  exiting_staff: 0,
+  incomplete_drafts: 0,
+  battery_alerts: 0,
+  rtd: 0,
+}
+
 export default function Dashboard() {
-  const { activeDomain, user } = useAuth()
+  const { activeDomain, user, can } = useAuth()
+  const navigate = useNavigate()
   const [params] = useSearchParams()
   const showLicenses = softwareLicensesInDomain(activeDomain)
   const [counts, setCounts] = useState<DashCounts>(emptyCounts)
+  const [triage, setTriage] = useState<MorningTriageCounts>(emptyTriage)
+  const [triageLoading, setTriageLoading] = useState(false)
   const [loading, setLoading] = useState(false)
   const [companies, setCompanies] = useState<SelectOption[]>([])
   const [locations, setLocations] = useState<SelectOption[]>([])
@@ -160,17 +171,6 @@ export default function Dashboard() {
   }, [])
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        setSearchOpen(true)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
-
-  useEffect(() => {
     let cancelled = false
     Promise.all([
       mastersApi.companies().then((r) => r.results || []).catch(() => [] as SelectOption[]),
@@ -193,9 +193,21 @@ export default function Dashboard() {
       .finally(() => setLoading(false))
   }, [filterParams])
 
+  const loadTriage = useCallback(() => {
+    setTriageLoading(true)
+    dashboardApi.triage({ domain: activeDomain })
+      .then((c) => setTriage({ ...emptyTriage, ...c }))
+      .catch(() => setTriage(emptyTriage))
+      .finally(() => setTriageLoading(false))
+  }, [activeDomain])
+
   useEffect(() => {
     loadCounts()
   }, [loadCounts])
+
+  useEffect(() => {
+    loadTriage()
+  }, [loadTriage])
 
   const revealTimer = useRef<number | null>(null)
   const flashTimer = useRef<number | null>(null)
@@ -456,6 +468,83 @@ export default function Dashboard() {
           ) : null}
           <button type="button" className="btn btn-default btn-sm dash-hello-refresh" onClick={loadCounts} disabled={loading} title="Refresh">
             <i className={`fas fa-sync ${loading ? 'fa-spin' : ''}`} />
+          </button>
+        </div>
+      </section>
+
+      <section className="morning-triage" aria-label="Morning triage" data-aos="fade-up">
+        <div className="morning-triage__head">
+          <h2 className="morning-triage__title">Morning triage</h2>
+          <p className="morning-triage__sub">
+            {triageLoading ? 'Refreshing…' : 'What needs a look before the day runs away'}
+          </p>
+        </div>
+        <div className="morning-triage__grid">
+          <button
+            type="button"
+            className="stat-card tone-rose morning-triage__card"
+            onClick={() => navigate('/employees/clearance')}
+          >
+            <div className="stat-card-top">
+              <span className="stat-card-label">Exiting staff pending</span>
+              <span className="stat-card-icon"><i className="fas fa-user-clock" /></span>
+            </div>
+            <div className="stat-card-value">{triage.exiting_staff}</div>
+            <p className="stat-card-hint">Exit in 7 days · still holding assets</p>
+          </button>
+          <button
+            type="button"
+            className="stat-card tone-amber morning-triage__card"
+            onClick={() => navigate('/hardware?status_type=Draft')}
+          >
+            <div className="stat-card-top">
+              <span className="stat-card-label">Incomplete drafts</span>
+              <span className="stat-card-icon"><i className="fas fa-file-alt" /></span>
+            </div>
+            <div className="stat-card-value">{triage.incomplete_drafts}</div>
+            <p className="stat-card-hint">Missing serial / company / entity</p>
+          </button>
+          {can('battery_issues.view') ? (
+            <button
+              type="button"
+              className="stat-card tone-teal morning-triage__card"
+              onClick={() => navigate('/battery-issues')}
+            >
+              <div className="stat-card-top">
+                <span className="stat-card-label">Battery alerts</span>
+                <span className="stat-card-icon"><i className="fas fa-battery-quarter" /></span>
+              </div>
+              <div className="stat-card-value">{triage.battery_alerts}</div>
+              <p className="stat-card-hint">Open degradation issues</p>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="stat-card tone-teal morning-triage__card"
+              onClick={() => selectModule('stock')}
+            >
+              <div className="stat-card-top">
+                <span className="stat-card-label">Battery alerts</span>
+                <span className="stat-card-icon"><i className="fas fa-battery-quarter" /></span>
+              </div>
+              <div className="stat-card-value">{triage.battery_alerts}</div>
+              <p className="stat-card-hint">No battery access · count may be 0</p>
+            </button>
+          )}
+          <button
+            type="button"
+            className="stat-card tone-teal morning-triage__card morning-triage__card--rtd"
+            onClick={() => {
+              selectModule('stock')
+              navigate('/hardware?status_type=RTD')
+            }}
+          >
+            <div className="stat-card-top">
+              <span className="stat-card-label">Ready to deploy</span>
+              <span className="stat-card-icon"><i className="fas fa-box-open" /></span>
+            </div>
+            <div className="stat-card-value">{triage.rtd}</div>
+            <p className="stat-card-hint">In-stock RTD assets</p>
           </button>
         </div>
       </section>

@@ -1,11 +1,12 @@
 import { Router } from 'express'
+import fs from 'node:fs'
 import path from 'node:path'
 import { get, run, now } from '../db/index.js'
 import { authRequired } from '../middleware/auth.js'
 import { fail, okItem, okList, okMessage } from '../utils/response.js'
 import { ensureAssetQr, publicAssetPageUrl } from '../services/assetQr.js'
 import { requireItAssetManager } from '../services/permissions.js'
-import { makeCaptureUploader, storageRoot } from '../services/uploads.js'
+import { makeCaptureUploader, recordUpload, storageRoot } from '../services/uploads.js'
 import {
   captureDiskPath,
   deregisterAssetCaptures,
@@ -25,6 +26,176 @@ import { ensureP2pAssetColumns } from '../services/p2pColumns.js'
 import { tableHasColumn } from '../services/domainAuth.js'
 
 const router = Router()
+
+async function resolveAssetIdByToken(token: string) {
+  const asset = await findAssetByQrToken(token)
+  if (asset?.id) return Number(asset.id)
+  if (/^\d+$/.test(token)) {
+    const row = await get<{ id: number }>(`SELECT id FROM assets WHERE id = ? AND deleted_at IS NULL`, [Number(token)])
+    if (row?.id) return Number(row.id)
+  }
+  const { findLabelByTokenOrCode } = await import('../services/blankLabels.js')
+  const label = await findLabelByTokenOrCode(token)
+  if (label?.asset_id) return Number(label.asset_id)
+  return null
+}
+
+async function pendingAcceptanceForAsset(assetId: number) {
+  return get<Record<string, unknown>>(`
+    SELECT ca.id, ca.assigned_to, ca.created_at, ca.note,
+      a.asset_tag, a.name as asset_name, a.serial,
+      m.name as model_name,
+      s.name as status_name,
+      CASE
+        WHEN a.assigned_type = 'user' THEN (SELECT CONCAT(first_name, ' ', last_name) FROM users WHERE id = a.assigned_to)
+        WHEN a.assigned_type = 'employee' THEN (
+          SELECT CONCAT(first_name, ' ', last_name, ' (', employee_code, ')') FROM employees WHERE id = a.assigned_to
+        )
+        ELSE NULL
+      END as assigned_name,
+      a.assigned_to as asset_assigned_to,
+      a.assigned_type as asset_assigned_type
+    FROM checkout_acceptances ca
+    INNER JOIN assets a ON a.id = ca.checkoutable_id AND ca.checkoutable_type = 'asset'
+    LEFT JOIN models m ON m.id = a.model_id
+    LEFT JOIN status_labels s ON s.id = a.status_id
+    WHERE ca.checkoutable_id = ?
+      AND ca.accepted_at IS NULL
+      AND ca.declined_at IS NULL
+      AND ca.deleted_at IS NULL
+      AND a.deleted_at IS NULL
+    ORDER BY ca.id DESC
+    LIMIT 1
+  `, [assetId])
+}
+
+/** Login-free delivery receipt probe — pending acceptance only (minimal fields). */
+router.get('/assets/:token/acceptance', async (req, res) => {
+  const token = String(req.params.token || '').trim()
+  if (!token) return fail(res, 'Token required', 400)
+  const assetId = await resolveAssetIdByToken(token)
+  if (!assetId) return fail(res, 'Asset not found', 404)
+
+  const pending = await pendingAcceptanceForAsset(assetId)
+  if (pending) {
+    return okItem(res, {
+      pending: true,
+      acceptance_id: Number(pending.id),
+      asset_id: assetId,
+      asset_tag: pending.asset_tag,
+      asset_name: pending.asset_name,
+      serial: pending.serial,
+      model: pending.model_name,
+      status: 'Assigned',
+      custodian: pending.assigned_name,
+      created_at: pending.created_at,
+    })
+  }
+
+  // Assigned but no acceptance row yet (common for employee checkout) — still offer delivery receipt.
+  const assigned = await get<Record<string, unknown>>(`
+    SELECT a.id, a.asset_tag, a.name, a.serial, a.assigned_to, a.assigned_type,
+      m.name as model_name,
+      CASE
+        WHEN a.assigned_type = 'user' THEN (SELECT CONCAT(first_name, ' ', last_name) FROM users WHERE id = a.assigned_to)
+        WHEN a.assigned_type = 'employee' THEN (
+          SELECT CONCAT(first_name, ' ', last_name, ' (', employee_code, ')') FROM employees WHERE id = a.assigned_to
+        )
+        ELSE NULL
+      END as assigned_name
+    FROM assets a
+    LEFT JOIN models m ON m.id = a.model_id
+    WHERE a.id = ? AND a.deleted_at IS NULL AND a.assigned_to IS NOT NULL
+  `, [assetId])
+  if (assigned) {
+    return okItem(res, {
+      pending: true,
+      acceptance_id: null,
+      asset_id: assetId,
+      asset_tag: assigned.asset_tag,
+      asset_name: assigned.name,
+      serial: assigned.serial,
+      model: assigned.model_name,
+      status: 'Assigned',
+      custodian: assigned.assigned_name,
+      create_on_accept: true,
+    })
+  }
+
+  return okItem(res, { pending: false, asset_id: assetId })
+})
+
+/** Login-free confirm acceptance for a QR token (signature / photo proof). */
+router.post('/assets/:token/accept', async (req, res) => {
+  const token = String(req.params.token || '').trim()
+  if (!token) return fail(res, 'Token required', 400)
+  const assetId = await resolveAssetIdByToken(token)
+  if (!assetId) return fail(res, 'Asset not found', 404)
+
+  const note = req.body?.note != null ? String(req.body.note) : 'Delivery accepted via QR'
+  const ts = now()
+  let pending = await pendingAcceptanceForAsset(assetId)
+  if (!pending) {
+    const asset = await get<{ id: number; assigned_to: number | null; assigned_type: string | null }>(`
+      SELECT id, assigned_to, assigned_type FROM assets WHERE id = ? AND deleted_at IS NULL
+    `, [assetId])
+    if (!asset?.assigned_to) return fail(res, 'No pending acceptance for this asset', 404)
+    // Create acceptance row for employee/user delivery when category didn't require it at checkout.
+    let assignedUserId: number | null = null
+    if (String(asset.assigned_type) === 'user') assignedUserId = Number(asset.assigned_to)
+    await run(`
+      INSERT INTO checkout_acceptances (checkoutable_id, checkoutable_type, assigned_to, created_at, updated_at)
+      VALUES (?, 'asset', ?, ?, ?)
+    `, [assetId, assignedUserId, ts, ts])
+    pending = await pendingAcceptanceForAsset(assetId)
+  }
+  if (!pending) return fail(res, 'Could not open acceptance', 500)
+
+  let signatureFilename: string | null = null
+  const sigRaw = req.body?.signature_output || req.body?.signature || req.body?.photo_output
+  if (sigRaw) {
+    const b64 = String(sigRaw).replace(/^data:image\/\w+;base64,/, '')
+    const buf = Buffer.from(b64, 'base64')
+    if (buf.length > 0) {
+      const filename = `siglog-${pending.id}-${Date.now()}.png`
+      const rel = path.join('private_uploads', 'signatures', filename).replace(/\\/g, '/')
+      const abs = path.join(storageRoot, rel)
+      fs.mkdirSync(path.dirname(abs), { recursive: true })
+      fs.writeFileSync(abs, buf)
+      signatureFilename = filename
+      await recordUpload({
+        type: 'acceptance',
+        id: Number(pending.id),
+        filename,
+        original: filename,
+        mime: 'image/png',
+        diskPath: rel,
+        size: buf.length,
+        kind: 'signature',
+        userId: req.user?.id,
+      })
+    }
+  }
+
+  await run(`
+    UPDATE checkout_acceptances
+    SET accepted_at = ?, signature_filename = COALESCE(?, signature_filename), note = ?, updated_at = ?
+    WHERE id = ?
+  `, [ts, signatureFilename, note, ts, pending.id])
+
+  await logAction({
+    userId: req.user?.id,
+    actionType: 'accepted',
+    itemType: 'asset',
+    itemId: assetId,
+    note: note || 'Delivery accepted via QR',
+  })
+
+  return okMessage(res, 'Asset accepted', {
+    acceptance_id: Number(pending.id),
+    signature: signatureFilename,
+  })
+})
 
 /** QR scan asset detail — JWT + IT Asset Manager only. Lookup by permanent qr_token (or legacy numeric id). */
 router.get('/assets/:token', authRequired, requireItAssetManager, async (req, res) => {

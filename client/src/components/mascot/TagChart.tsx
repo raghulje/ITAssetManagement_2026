@@ -7,7 +7,7 @@ export type TagInsight = {
   statuses: { label: string; value: number }[]
 }
 
-const COLORS = ['#0f6b7a', '#f59e0b', '#059669', '#e11d48', '#2563eb', '#7c3aed']
+const COLORS = ['#17a2b4', '#f2761c', '#0c9f68', '#e5304a', '#0284c7', '#334155', '#2cc4d4', '#ffbe55']
 
 export function insightSlices(insight: TagInsight): ChartSlice[] {
   return [
@@ -52,12 +52,12 @@ export function TagChart({ title, slices }: { title: string; slices: ChartSlice[
       <figcaption>{title}</figcaption>
       <div className="tag-chart__pie">
         <svg viewBox="0 0 140 140" role="img" aria-label={title}>
-          <circle cx="70" cy="70" r="58" fill="#e8f4f6" />
+          <circle cx="70" cy="70" r="58" fill="#e8f6f9" />
           {paths.map((slice) => slice.full
             ? <circle key={slice.label} cx="70" cy="70" r="58" fill={slice.color} />
             : <path key={slice.label} d={slice.d} fill={slice.color} />)}
           <circle cx="70" cy="70" r="28" fill="#fff" />
-          <text x="70" y="74" textAnchor="middle" fontSize="13" fontWeight="700" fill="#14343a">{total}</text>
+          <text x="70" y="74" textAnchor="middle" fontSize="13" fontWeight="700" fill="#0F172A">{total}</text>
         </svg>
         <ul>
           {slices.map((slice) => (
@@ -88,12 +88,12 @@ export function chartPng(title: string, slices: ChartSlice[]) {
   canvas.height = 520
   const ctx = canvas.getContext('2d')
   if (!ctx) return ''
-  ctx.fillStyle = '#f4fbfc'
+  ctx.fillStyle = '#f7fbfc'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   ctx.fillStyle = '#0f6b7a'
   ctx.font = '700 28px sans-serif'
   ctx.fillText(title, 36, 48)
-  ctx.fillStyle = '#5b7276'
+  ctx.fillStyle = '#64748B'
   ctx.font = '16px sans-serif'
   ctx.fillText('Refex Asset Management', 36, 76)
 
@@ -117,7 +117,7 @@ export function chartPng(title: string, slices: ChartSlice[]) {
   ctx.fillStyle = '#fff'
   ctx.arc(cx, cy, 62, 0, Math.PI * 2)
   ctx.fill()
-  ctx.fillStyle = '#14343a'
+  ctx.fillStyle = '#0F172A'
   ctx.font = '700 22px sans-serif'
   ctx.textAlign = 'center'
   ctx.fillText(String(slices.reduce((sum, slice) => sum + slice.value, 0)), cx, cy + 8)
@@ -127,10 +127,10 @@ export function chartPng(title: string, slices: ChartSlice[]) {
     const y = 140 + index * 48
     ctx.fillStyle = slice.color
     ctx.fillRect(430, y, 18, 18)
-    ctx.fillStyle = '#14343a'
+    ctx.fillStyle = '#0F172A'
     ctx.font = '600 18px sans-serif'
     ctx.fillText(`${slice.label}  ${slice.value}`, 460, y + 16)
-    ctx.fillStyle = '#d7e8eb'
+    ctx.fillStyle = '#eef2f6'
     ctx.fillRect(430, y + 26, 360, 10)
     ctx.fillStyle = slice.color
     const width = Math.max(8, Math.round((slice.value / Math.max(...slices.map((item) => item.value), 1)) * 360))

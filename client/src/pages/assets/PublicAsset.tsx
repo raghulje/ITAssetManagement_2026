@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { getStorageBase } from '../../api/baseUrl'
 import { api, ApiError, consultantsApi, internsApi, labelCodesApi, mastersApi, type SelectOption } from '../../api/client'
@@ -9,8 +9,6 @@ import { useAuth } from '../../api/AuthContext'
 import { defaultDomainCode, type DomainCode } from '../../lib/domainScope'
 import { useToast } from '../../components/Toast'
 import { beginRefexOneSso } from '../../utils/loginNext'
-// Scan module hidden — restore with the /scan route.
-// import { assetScanSessionActive, markAssetScanSession } from '../../lib/assetScan'
 import QrAssetCapturePanel, {
   firstPackStatus,
   isAppleManufacturer,
@@ -19,6 +17,19 @@ import QrAssetCapturePanel, {
   uploadQrCapture,
   type StagedCapture,
 } from '../../components/QrAssetCapturePanel'
+
+type AcceptanceProbe = {
+  pending: boolean
+  acceptance_id?: number | null
+  asset_id?: number
+  asset_tag?: string
+  asset_name?: string | null
+  serial?: string | null
+  model?: string | null
+  status?: string
+  custodian?: string | null
+  create_on_accept?: boolean
+}
 
 type PublicAsset = {
   registered?: boolean
@@ -438,31 +449,168 @@ function GateCard({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
+function DeliveryReceiptPanel({
+  token,
+  probe,
+  onDone,
+}: {
+  token: string
+  probe: AcceptanceProbe
+  onDone: () => void
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const photoRef = useRef<HTMLInputElement>(null)
+  const [photoData, setPhotoData] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState(false)
+  const drawing = useRef(false)
+
+  const point = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const c = canvasRef.current
+    if (!c) return null
+    const rect = c.getBoundingClientRect()
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * c.width,
+      y: ((e.clientY - rect.top) / rect.height) * c.height,
+    }
+  }
+
+  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const c = canvasRef.current
+    const ctx = c?.getContext('2d')
+    const p = point(e)
+    if (!c || !ctx || !p) return
+    drawing.current = true
+    c.setPointerCapture(e.pointerId)
+    ctx.strokeStyle = '#0f172a'
+    ctx.lineWidth = 2.5
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(p.x, p.y)
+  }
+
+  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!drawing.current) return
+    const ctx = canvasRef.current?.getContext('2d')
+    const p = point(e)
+    if (!ctx || !p) return
+    ctx.lineTo(p.x, p.y)
+    ctx.stroke()
+  }
+
+  const onPointerUp = () => { drawing.current = false }
+
+  const clearSig = () => {
+    const c = canvasRef.current
+    const ctx = c?.getContext('2d')
+    if (!c || !ctx) return
+    ctx.clearRect(0, 0, c.width, c.height)
+  }
+
+  const onPhoto = async (file: File | null) => {
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => setPhotoData(String(reader.result || ''))
+    reader.readAsDataURL(file)
+  }
+
+  const confirm = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const signature = canvasRef.current?.toDataURL('image/png')
+      await api(`/public/assets/${encodeURIComponent(token)}/accept`, {
+        method: 'POST',
+        json: {
+          note: 'Delivery accepted via QR',
+          signature_output: signature,
+          photo_output: photoData || undefined,
+        },
+      })
+      setDone(true)
+      onDone()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Acceptance failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (done) {
+    return (
+      <div className="delivery-receipt is-done">
+        <h2>Accepted</h2>
+        <p>Thanks — delivery receipt saved for {probe.asset_tag}.</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="delivery-receipt">
+      <p className="public-asset-brand">Refex · Delivery receipt</p>
+      <h1>{probe.asset_tag || 'Asset'}</h1>
+      <p className="public-asset-subtitle">Confirm you received this device</p>
+      <div className="public-asset-grid" style={{ marginBottom: 16 }}>
+        <DetailField label="Name" value={probe.asset_name} />
+        <DetailField label="Model" value={probe.model} />
+        <DetailField label="Serial" value={probe.serial} />
+        <DetailField label="Custodian" value={probe.custodian} />
+        <DetailField label="Status" value={probe.status || 'Assigned · unaccepted'} />
+      </div>
+      {error ? <div className="callout callout-danger"><p>{error}</p></div> : null}
+      <label className="delivery-label">Sign here</label>
+      <canvas
+        ref={canvasRef}
+        className="delivery-canvas"
+        width={640}
+        height={200}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+      />
+      <div className="delivery-actions">
+        <button type="button" className="btn btn-default" onClick={clearSig}>Clear signature</button>
+        <button type="button" className="btn btn-default" onClick={() => photoRef.current?.click()}>
+          {photoData ? 'Retake photo' : 'Optional photo'}
+        </button>
+        <input
+          ref={photoRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          hidden
+          onChange={(e) => { void onPhoto(e.target.files?.[0] || null) }}
+        />
+      </div>
+      {photoData ? <img className="delivery-photo" src={photoData} alt="Proof photo" /> : null}
+      <button type="button" className="btn btn-theme delivery-confirm" disabled={busy} onClick={() => { void confirm() }}>
+        {busy ? 'Saving…' : 'Confirm Acceptance'}
+      </button>
+    </div>
+  )
+}
+
 export default function PublicAsset() {
   const { token } = useParams()
-  // const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const { user, can, loading: authLoading, isItAssetManager } = useAuth()
   const [asset, setAsset] = useState<PublicAsset | null>(null)
   const [blank, setBlank] = useState<PublicAsset | null>(null)
+  const [acceptance, setAcceptance] = useState<AcceptanceProbe | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [forbidden, setForbidden] = useState(false)
   const [redirecting, setRedirecting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
-  // Scan module hidden — restore so a scan can offer Next and reopen the scanner.
-  // const fromScanner = searchParams.get('scan') === '1' || assetScanSessionActive()
-  // useEffect(() => {
-  //   if (searchParams.get('scan') === '1') markAssetScanSession()
-  // }, [searchParams])
 
   const finishAndGoHome = () => {
     setSubmitted(true)
-    // if (fromScanner) return
     window.setTimeout(() => navigate('/', { replace: true }), 1500)
   }
 
-  const load = () => {
+  const loadManagerView = () => {
     if (!token) return
     setLoading(true)
     setForbidden(false)
@@ -495,36 +643,61 @@ export default function PublicAsset() {
       .finally(() => setLoading(false))
   }
 
+  const load = () => {
+    if (isItAssetManager) loadManagerView()
+  }
+
   useEffect(() => {
     if (!token || authLoading) return
-    if (!user) {
-      setRedirecting(true)
-      void beginRefexOneSso(`/asset/${token}`)
-      return
-    }
-    if (!isItAssetManager) {
-      setForbidden(true)
-      setLoading(false)
-      return
-    }
-    load()
+    let cancelled = false
+    setLoading(true)
+    setForbidden(false)
+    setRedirecting(false)
+    api<AcceptanceProbe>(`/public/assets/${encodeURIComponent(token)}/acceptance`)
+      .then((probe) => {
+        if (cancelled) return
+        if (probe?.pending) {
+          setAcceptance(probe)
+          setLoading(false)
+          return
+        }
+        setAcceptance(null)
+        if (!user) {
+          // No pending receipt and not signed in — ask for SSO only if they need the full ITAM view.
+          setRedirecting(true)
+          void beginRefexOneSso(`/asset/${token}`)
+          return
+        }
+        if (!isItAssetManager) {
+          setForbidden(true)
+          setLoading(false)
+          return
+        }
+        loadManagerView()
+      })
+      .catch(() => {
+        if (cancelled) return
+        setAcceptance(null)
+        if (!user) {
+          setRedirecting(true)
+          void beginRefexOneSso(`/asset/${token}`)
+          return
+        }
+        if (!isItAssetManager) {
+          setForbidden(true)
+          setLoading(false)
+          return
+        }
+        loadManagerView()
+      })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, user, authLoading, isItAssetManager])
 
   if (submitted) {
     return (
       <GateCard title="Successfully submitted">
         <p>Successfully submitted</p>
-        {/* Scan module hidden — restore when the scanner is configured.
-        {fromScanner ? (
-          <div className="form-actions">
-            <button type="button" className="btn btn-theme" onClick={() => navigate('/scan')}>
-              Next
-            </button>
-          </div>
-        ) : (
-          <p className="text-muted">Returning to the home page…</p>
-        )}
-        */}
         <p className="text-muted">Returning to the home page…</p>
       </GateCard>
     )
@@ -540,11 +713,30 @@ export default function PublicAsset() {
     )
   }
 
+  if (acceptance?.pending && token) {
+    return (
+      <div className="public-asset-page">
+        <div className="public-asset-card">
+          <DeliveryReceiptPanel
+            token={token}
+            probe={acceptance}
+            onDone={() => setAcceptance({ ...acceptance, pending: false })}
+          />
+          {isItAssetManager ? (
+            <button type="button" className="btn btn-default btn-sm" style={{ marginTop: 12 }} onClick={loadManagerView}>
+              Open full ITAM view
+            </button>
+          ) : null}
+        </div>
+      </div>
+    )
+  }
+
   if (forbidden) {
     return (
       <GateCard title="Access denied">
-        <p className="public-asset-subtitle">Only IT Asset Managers can view scanned asset details.</p>
-        <p className="text-muted">You are signed in, but this QR page is limited to the IT Asset Manager role.</p>
+        <p className="public-asset-subtitle">Only IT Asset Managers can view full scanned asset details.</p>
+        <p className="text-muted">There is no pending delivery acceptance on this QR right now.</p>
       </GateCard>
     )
   }

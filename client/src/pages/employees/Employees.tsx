@@ -17,6 +17,7 @@ type Row = Record<string, unknown>
 export function EmployeesList() {
   const [searchParams] = useSearchParams()
   const activeParam = searchParams.get('active')
+  const exitingParam = searchParams.get('exiting')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(0)
   const [rows, setRows] = useState<Row[]>([])
@@ -47,6 +48,7 @@ export function EmployeesList() {
         limit: pageSize,
         offset: page * pageSize,
         active: activeParam === '1' ? '1' : activeParam === '0' ? '0' : undefined,
+        exiting: exitingParam === '1' ? '1' : undefined,
       })
       .then((res) => {
         setRows(res.rows)
@@ -84,19 +86,21 @@ export function EmployeesList() {
 
   useEffect(() => {
     setPage(0)
-  }, [activeParam])
+  }, [activeParam, exitingParam])
 
   useEffect(() => {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, page, activeParam])
+  }, [search, page, activeParam, exitingParam])
 
   const onSearch = (value: string) => {
     setPage(0)
     setSearch(value)
   }
 
-  const listLabel = activeParam === '1'
+  const listLabel = exitingParam === '1'
+    ? 'exiting staff with assets (next 7 days)'
+    : activeParam === '1'
     ? 'active employees'
     : activeParam === '0'
       ? 'inactive employees'

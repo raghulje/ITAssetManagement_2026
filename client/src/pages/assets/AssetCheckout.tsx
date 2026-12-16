@@ -4,6 +4,7 @@ import AppLayout from '../../layout/AppLayout'
 import { AppSelect, Box, EmployeeSelect, Field } from '../../components/ui'
 import { consultantsApi, hardwareApi, internsApi, mastersApi, usersApi, type SelectOption } from '../../api/client'
 import { useToast } from '../../components/Toast'
+import { TAG_CHECKOUT_HIGHLIGHT, highlightTagField } from '../../components/mascot/tagFormDrive'
 
 const tagAssignOnce = new Set<string>()
 
@@ -99,6 +100,8 @@ export function AssetCheckout() {
       return
     }
     if (!allowed || !tagId || targetId !== tagId) return
+    highlightTagField('assign_to', 1200)
+    window.setTimeout(() => highlightTagField('assign_submit', 900), 500)
     const timer = window.setTimeout(async () => {
       if (tagAssignOnce.has(key)) return
       tagAssignOnce.add(key)
@@ -120,9 +123,20 @@ export function AssetCheckout() {
       } finally {
         setBusy(false)
       }
-    }, 900)
+    }, 1400)
     return () => window.clearTimeout(timer)
   }, [asset, id, navigate, tagApply, tagId, tagType, targetId, toast])
+
+  useEffect(() => {
+    const onHighlight = (event: Event) => {
+      const fields = (event as CustomEvent<{ fields?: string[] }>).detail?.fields || []
+      fields.forEach((field, index) => {
+        window.setTimeout(() => highlightTagField(field, 1000), index * 350)
+      })
+    }
+    window.addEventListener(TAG_CHECKOUT_HIGHLIGHT, onHighlight as EventListener)
+    return () => window.removeEventListener(TAG_CHECKOUT_HIGHLIGHT, onHighlight as EventListener)
+  }, [])
 
   if (!asset) {
     return (
@@ -207,7 +221,7 @@ export function AssetCheckout() {
                   <p className="form-control-static" style={{ paddingTop: 7 }}>{modelName || '—'}</p>
                 </div>
               </div>
-              <Field label="Assign to" required>
+              <Field label="Assign to" required tagField="assign_to">
                 <div style={{ display: 'flex', gap: 16, marginBottom: 8, flexWrap: 'wrap' }}>
                   {([
                     ['employee', 'Employee'],
@@ -272,7 +286,7 @@ export function AssetCheckout() {
                   />
                 )}
               </Field>
-              <Field label="Notes">
+              <Field label="Notes" tagField="assign_note">
                 <textarea
                   className="form-control"
                   value={note}
@@ -281,7 +295,7 @@ export function AssetCheckout() {
                   rows={3}
                 />
               </Field>
-              <div className="form-actions">
+              <div className="form-actions" data-tag-field="assign_submit" data-testid="asset-form-assign_submit">
                 <button type="submit" className="btn btn-theme" disabled={busy}>
                   {busy ? 'Assigning…' : 'Assign'}
                 </button>

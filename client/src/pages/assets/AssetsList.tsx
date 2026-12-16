@@ -6,10 +6,32 @@ import { AppSelect, Box, StatusBadge } from '../../components/ui'
 import { ThColumnFilter } from '../../components/ThColumnFilter'
 import { ModuleInsights } from '../../components/ModuleInsights'
 import AssetPeriodPicker, { getEmptyPeriodState, type PeriodState } from '../../components/AssetPeriodPicker'
-import { api, dashboardApi, hardwareApi, mastersApi, type SelectOption } from '../../api/client'
+import { api, dashboardApi, hardwareApi, labelCodesApi, mastersApi, type SelectOption } from '../../api/client'
 import { openLabelPrintWindow, printAssetLabels, type LabelPrintSheet } from '../../lib/printLabelPreview'
 import { downloadAuthedCsv, downloadCsv } from '../../utils/csv'
 import { useAuth } from '../../api/AuthContext'
+
+type DraftListRow = {
+  id: number
+  label: string
+  serial: string
+  asset_tag: string
+  order_number: string
+  company_id: number | null
+  legal_entity_id: number | null
+  created_by_name: string
+  updated_at: string | null
+}
+
+type DraftEditRow = {
+  id: number
+  serial: string
+  asset_tag: string
+  company_id: string
+  legal_entity_id: string
+  payload: Record<string, unknown>
+  dirty: boolean
+}
 
 type Row = Record<string, unknown>
 
@@ -101,16 +123,19 @@ export default function AssetsList() {
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkMsg, setBulkMsg] = useState('')
   const [dash, setDash] = useState<Record<string, number>>({})
-  const [draftRows, setDraftRows] = useState<Array<{
-    id: number
-    label: string
-    serial: string
-    order_number: string
-    created_by_name: string
-    updated_at: string | null
-  }>>([])
+  const [draftRows, setDraftRows] = useState<DraftListRow[]>([])
+  const [workbenchOn, setWorkbenchOn] = useState(false)
+  const [workbenchRows, setWorkbenchRows] = useState<DraftEditRow[]>([])
+  const [workbenchBusy, setWorkbenchBusy] = useState(false)
+  const [workbenchMsg, setWorkbenchMsg] = useState('')
+  const [entityOptions, setEntityOptions] = useState<Record<string, SelectOption[]>>({})
+  const [draftSelected, setDraftSelected] = useState<Set<number>>(() => new Set())
   const pageSize = 15
   const draftsMode = statusType === 'Draft'
+  const printableDrafts = useMemo(
+    () => draftRows.filter((d) => Boolean(String(d.asset_tag || '').trim())),
+    [draftRows],
+  )
 
   const listFilterParams = useMemo(() => {
     const p: Record<string, string | number | undefined> = {
@@ -319,12 +344,158 @@ export default function AssetsList() {
     return () => { cancelled = true }
   }, [draftsMode, statusType, search, companyId, locationId, period.range.from, period.range.to, activeDomain])
 
+  const loadEntitiesForCompany = async (companyId: string) => {
+    if (!companyId || entityOptions[companyId]) return
+    try {
+      const res = await mastersApi.legalEntities(companyId)
+      setEntityOptions((prev) => ({ ...prev, [companyId]: res.results || [] }))
+    } catch {
+      setEntityOptions((prev) => ({ ...prev, [companyId]: [] }))
+    }
+  }
+
+  const openWorkbench = async () => {
+    setWorkbenchBusy(true)
+    setWorkbenchMsg('')
+    setError('')
+    try {
+      const rows: DraftEditRow[] = []
+      for (const draft of draftRows) {
+        const detail = await hardwareApi.draft(draft.id)
+        const payload = detail.payload || {}
+        const companyId = String(payload.company_id || draft.company_id || '')
+        if (companyId) await loadEntitiesForCompany(companyId)
+        rows.push({
+          id: draft.id,
+          serial: String(payload.serial || draft.serial || ''),
+          asset_tag: String(payload.asset_tag || draft.asset_tag || ''),
+          company_id: companyId,
+          legal_entity_id: String(payload.legal_entity_id || draft.legal_entity_id || ''),
+          payload,
+          dirty: false,
+        })
+      }
+      setWorkbenchRows(rows)
+      setWorkbenchOn(true)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not open workbench')
+      setWorkbenchOn(false)
+    } finally {
+      setWorkbenchBusy(false)
+    }
+  }
+
+  const patchWorkbench = (id: number, patch: Partial<DraftEditRow>) => {
+    setWorkbenchRows((prev) => prev.map((row) => (
+      row.id === id ? { ...row, ...patch, dirty: true } : row
+    )))
+  }
+
+  const saveAllDrafts = async () => {
+    const dirty = workbenchRows.filter((r) => r.dirty)
+    if (!dirty.length) {
+      setWorkbenchMsg('Nothing changed')
+      return
+    }
+    setWorkbenchBusy(true)
+    setWorkbenchMsg('')
+    setError('')
+    let saved = 0
+    try {
+      for (const row of dirty) {
+        const payload = {
+          ...row.payload,
+          serial: row.serial.trim(),
+          asset_tag: row.asset_tag.trim(),
+          company_id: row.company_id ? Number(row.company_id) : null,
+          legal_entity_id: row.legal_entity_id ? Number(row.legal_entity_id) : null,
+          domain: activeDomain,
+        }
+        await hardwareApi.saveDraft({ id: row.id, domain: activeDomain, payload })
+        saved += 1
+      }
+      setWorkbenchRows((prev) => prev.map((r) => ({ ...r, dirty: false, payload: {
+        ...r.payload,
+        serial: r.serial.trim(),
+        asset_tag: r.asset_tag.trim(),
+        company_id: r.company_id ? Number(r.company_id) : null,
+        legal_entity_id: r.legal_entity_id ? Number(r.legal_entity_id) : null,
+      } })))
+      setWorkbenchMsg(`Saved ${saved} draft${saved === 1 ? '' : 's'}`)
+      load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Save failed')
+    } finally {
+      setWorkbenchBusy(false)
+    }
+  }
+
+  const autoAssignQrBatch = async () => {
+    const needing = workbenchRows.filter((r) => !r.asset_tag.trim())
+    if (!needing.length) {
+      setWorkbenchMsg('Every draft already has an asset tag')
+      return
+    }
+    setWorkbenchBusy(true)
+    setWorkbenchMsg('')
+    setError('')
+    try {
+      const res = await labelCodesApi.generate({ count: needing.length, kind: 'qr' })
+      const codes = (res.payload?.rows || []).map((r) => r.code).filter(Boolean)
+      if (!codes.length) throw new Error('No QR codes returned')
+      const nextRows = workbenchRows.map((row) => ({ ...row }))
+      let codeIdx = 0
+      for (let i = 0; i < nextRows.length; i += 1) {
+        if (nextRows[i].asset_tag.trim()) continue
+        const code = codes[codeIdx]
+        codeIdx += 1
+        if (!code) break
+        nextRows[i] = {
+          ...nextRows[i],
+          asset_tag: code,
+          dirty: true,
+          payload: { ...nextRows[i].payload, asset_tag: code },
+        }
+        await hardwareApi.saveDraft({
+          id: nextRows[i].id,
+          domain: activeDomain,
+          payload: {
+            ...nextRows[i].payload,
+            serial: nextRows[i].serial.trim(),
+            asset_tag: code,
+            company_id: nextRows[i].company_id ? Number(nextRows[i].company_id) : null,
+            legal_entity_id: nextRows[i].legal_entity_id ? Number(nextRows[i].legal_entity_id) : null,
+            domain: activeDomain,
+          },
+        })
+        nextRows[i] = { ...nextRows[i], dirty: false }
+      }
+      setWorkbenchRows(nextRows)
+      setWorkbenchMsg(`Assigned ${Math.min(codes.length, needing.length)} QR tag${needing.length === 1 ? '' : 's'} from a new blank batch`)
+      load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'QR batch assign failed')
+    } finally {
+      setWorkbenchBusy(false)
+    }
+  }
+
   const load = () => {
     setLoading(true)
     if (draftsMode) {
       hardwareApi.drafts()
         .then((res) => {
-          setDraftRows(res.rows || [])
+          setDraftRows((res.rows || []).map((r) => ({
+            id: r.id,
+            label: r.label,
+            serial: r.serial || '',
+            asset_tag: r.asset_tag || '',
+            order_number: r.order_number || '',
+            company_id: r.company_id ?? null,
+            legal_entity_id: r.legal_entity_id ?? null,
+            created_by_name: r.created_by_name || '',
+            updated_at: r.updated_at,
+          })))
           setTotal(res.total || (res.rows || []).length)
           setError('')
         })
@@ -522,6 +693,32 @@ export default function AssetsList() {
   }
 
   const printSelected = async () => {
+    if (draftsMode) {
+      const tags = draftRows
+        .filter((d) => draftSelected.has(d.id) && String(d.asset_tag || '').trim())
+        .map((d) => String(d.asset_tag).trim())
+      if (!tags.length) return
+      if (tags.length > 30 && !confirm(`Print ${tags.length.toLocaleString('en-IN')} labels?`)) return
+      const preview = openLabelPrintWindow()
+      setBulkBusy(true)
+      setBulkMsg('')
+      try {
+        const res = await api<{ labels?: LabelPrintSheet[] }>('/labels', {
+          method: 'POST',
+          json: { asset_tags: tags },
+        })
+        const labels = (res.labels || []).filter((label) => label.qr_base64)
+        if (!labels.length) throw new Error('No labels returned — tags must already exist on assets')
+        await printAssetLabels(labels, preview)
+        setBulkMsg(`Print dialog opened for ${labels.length.toLocaleString('en-IN')} label(s)`)
+      } catch (e) {
+        if (preview && !preview.closed) preview.close()
+        setBulkMsg(e instanceof Error ? e.message : 'Print failed')
+      } finally {
+        setBulkBusy(false)
+      }
+      return
+    }
     if (!selectedCount) return
     const count = selectedCount
     if (count > 30 && !confirm(`Print ${count.toLocaleString('en-IN')} labels? Each asset prints on its own sheet.`)) return
@@ -544,6 +741,16 @@ export default function AssetsList() {
     } finally {
       setBulkBusy(false)
     }
+  }
+
+  const toggleDraftRow = (id: number, printable: boolean) => {
+    if (!printable) return
+    setDraftSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
   }
 
   const exportSelected = async () => {
@@ -661,15 +868,159 @@ export default function AssetsList() {
             <>
               <p className="help-block">
                 {isAdmin
-                  ? 'All drafts in this domain. Open one to keep filling it in. The purchase order file has to be chosen again.'
-                  : 'Drafts you started in this domain. Open one to keep filling it in. The purchase order file has to be chosen again.'}
+                  ? 'All drafts in this domain. Open one to keep filling it in, or use the Quick Edit Workbench for serial / tag / company.'
+                  : 'Drafts you started in this domain. Open one to keep filling it in, or use the Quick Edit Workbench for serial / tag / company.'}
               </p>
+              <div className="draft-workbench-toolbar">
+                <button
+                  type="button"
+                  className={`btn btn-sm ${workbenchOn ? 'btn-theme' : 'btn-default'}`}
+                  disabled={workbenchBusy || (!workbenchOn && draftRows.length === 0)}
+                  onClick={() => {
+                    if (workbenchOn) {
+                      setWorkbenchOn(false)
+                      setWorkbenchMsg('')
+                      return
+                    }
+                    void openWorkbench()
+                  }}
+                >
+                  {workbenchOn ? 'Close Quick Edit Workbench' : 'Toggle Quick Edit Workbench'}
+                </button>
+                {workbenchOn ? (
+                  <>
+                    <button type="button" className="btn btn-theme btn-sm" disabled={workbenchBusy} onClick={() => { void saveAllDrafts() }}>
+                      Save All Drafts
+                    </button>
+                    <button type="button" className="btn btn-default btn-sm" disabled={workbenchBusy} onClick={() => { void autoAssignQrBatch() }}>
+                      Auto-Assign Next QR Batch
+                    </button>
+                  </>
+                ) : null}
+                {workbenchMsg ? <span className="draft-workbench-msg">{workbenchMsg}</span> : null}
+              </div>
+              {draftSelected.size > 0 ? (
+                <div className="bulk-bar bulk-bar--sticky" role="status">
+                  <span className="bulk-bar-count">
+                    <strong>[{draftSelected.size.toLocaleString('en-IN')} Assets Selected]</strong>
+                    <span className="text-muted"> · drafts with asset tags</span>
+                  </span>
+                  <button type="button" className="btn btn-theme btn-sm" disabled={bulkBusy} onClick={() => { void printSelected() }}>
+                    <i className="fas fa-print" /> Print Selected QR Labels
+                  </button>
+                  <button type="button" className="btn btn-link btn-sm" onClick={() => setDraftSelected(new Set())}>Clear</button>
+                </div>
+              ) : null}
+              {printableDrafts.length && !workbenchOn ? (
+                <p className="help-block">
+                  {printableDrafts.length.toLocaleString('en-IN')} draft{printableDrafts.length === 1 ? '' : 's'} have asset tags and can be selected for QR print.
+                </p>
+              ) : null}
+              {workbenchOn ? (
+                <div className="table-responsive data-table-desktop draft-workbench">
+                  <table className="table table-hover data-list-table">
+                    <thead>
+                      <tr>
+                        <th>Draft</th>
+                        <th>Serial</th>
+                        <th>Asset tag</th>
+                        <th>Company</th>
+                        <th>Legal entity</th>
+                        <th className="col-actions">Full form</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {workbenchRows.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="cell-muted" style={{ textAlign: 'center', padding: '36px 12px' }}>
+                            {workbenchBusy ? 'Loading drafts…' : 'No drafts'}
+                          </td>
+                        </tr>
+                      ) : workbenchRows.map((row) => (
+                        <tr key={row.id} className={row.dirty ? 'draft-workbench-row is-dirty' : 'draft-workbench-row'}>
+                          <td>#{row.id}</td>
+                          <td>
+                            <input
+                              className="form-control input-sm"
+                              value={row.serial}
+                              onChange={(e) => patchWorkbench(row.id, { serial: e.target.value })}
+                              aria-label={`Serial for draft ${row.id}`}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              className="form-control input-sm"
+                              value={row.asset_tag}
+                              onChange={(e) => patchWorkbench(row.id, { asset_tag: e.target.value })}
+                              aria-label={`Asset tag for draft ${row.id}`}
+                            />
+                          </td>
+                          <td>
+                            <select
+                              className="form-control input-sm"
+                              value={row.company_id}
+                              onChange={(e) => {
+                                const companyId = e.target.value
+                                patchWorkbench(row.id, { company_id: companyId, legal_entity_id: '' })
+                                void loadEntitiesForCompany(companyId)
+                              }}
+                              aria-label={`Company for draft ${row.id}`}
+                            >
+                              <option value="">— Company —</option>
+                              {companies.map((c) => (
+                                <option key={c.id} value={String(c.id)}>{c.text}</option>
+                              ))}
+                            </select>
+                          </td>
+                          <td>
+                            <select
+                              className="form-control input-sm"
+                              value={row.legal_entity_id}
+                              onChange={(e) => patchWorkbench(row.id, { legal_entity_id: e.target.value })}
+                              aria-label={`Legal entity for draft ${row.id}`}
+                              disabled={!row.company_id}
+                            >
+                              <option value="">— Entity —</option>
+                              {(entityOptions[row.company_id] || []).map((e) => (
+                                <option key={e.id} value={String(e.id)}>
+                                  {e.code ? `${e.code} · ${e.text}` : e.text}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="col-actions">
+                            <Link to={`/hardware/create?draft=${row.id}`} className="btn btn-default btn-sm">Open</Link>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
               <div className="table-responsive data-table-desktop">
                 <table className="table table-hover data-list-table">
                   <thead>
                     <tr>
+                      <th style={{ width: 40 }}>
+                        <input
+                          type="checkbox"
+                          checked={printableDrafts.length > 0 && printableDrafts.every((d) => draftSelected.has(d.id))}
+                          disabled={!printableDrafts.length}
+                          onChange={() => {
+                            const allOn = printableDrafts.every((d) => draftSelected.has(d.id))
+                            if (allOn) {
+                              setDraftSelected(new Set())
+                              return
+                            }
+                            setDraftSelected(new Set(printableDrafts.map((d) => d.id)))
+                          }}
+                          aria-label="Select printable drafts"
+                          title="Only drafts with an asset tag can be selected"
+                        />
+                      </th>
                       <th>Draft</th>
                       <th>Serial</th>
+                      <th>Asset tag</th>
                       <th>Purchase Order Number</th>
                       <th>Updated</th>
                       <th>Created by</th>
@@ -679,16 +1030,29 @@ export default function AssetsList() {
                   <tbody>
                     {draftRows.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="cell-muted" style={{ textAlign: 'center', padding: '36px 12px' }}>
+                        <td colSpan={8} className="cell-muted" style={{ textAlign: 'center', padding: '36px 12px' }}>
                           {loading ? 'Loading…' : 'No drafts yet'}
                         </td>
                       </tr>
-                    ) : draftRows.map((draft) => (
-                      <tr key={draft.id}>
+                    ) : draftRows.map((draft) => {
+                      const printable = Boolean(String(draft.asset_tag || '').trim())
+                      return (
+                      <tr key={draft.id} className={draftSelected.has(draft.id) ? 'is-selected' : undefined}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            checked={draftSelected.has(draft.id)}
+                            disabled={!printable}
+                            onChange={() => toggleDraftRow(draft.id, printable)}
+                            aria-label={printable ? `Select draft ${draft.id}` : 'Assign an asset tag before selecting'}
+                            title={printable ? 'Select for QR print' : 'Assign an asset tag before selecting'}
+                          />
+                        </td>
                         <td>
                           <Link to={`/hardware/create?draft=${draft.id}`} className="asset-tag-link">{draft.label}</Link>
                         </td>
                         <td>{draft.serial || <span className="cell-muted">—</span>}</td>
+                        <td>{draft.asset_tag || <span className="cell-muted">—</span>}</td>
                         <td>{draft.order_number || <span className="cell-muted">—</span>}</td>
                         <td>{draft.updated_at ? new Date(draft.updated_at.replace(' ', 'T')).toLocaleString('en-IN') : '—'}</td>
                         <td>{draft.created_by_name || <span className="cell-muted">—</span>}</td>
@@ -708,10 +1072,12 @@ export default function AssetsList() {
                           </div>
                         </td>
                       </tr>
-                    ))}
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
+              )}
             </>
           ) : (
           <>
@@ -796,20 +1162,19 @@ export default function AssetsList() {
           </div>
           </div>
 
-        {selectedCount > 0 ? (
-          <div className="bulk-bar">
-            <span>
-              <strong>{selectedCount.toLocaleString('en-IN')}</strong>
-              {selectAllMatching ? ' matching records selected' : ' selected'}
-              {!selectAllMatching && total > selectedCount ? ` on this list` : ''}
+        {selectedCount > 0 && !draftsMode ? (
+          <div className="bulk-bar bulk-bar--sticky" role="status">
+            <span className="bulk-bar-count">
+              <strong>[{selectedCount.toLocaleString('en-IN')} Assets Selected]</strong>
+              {selectAllMatching ? ' · all matching' : ''}
             </span>
             {!selectAllMatching && total > selected.size ? (
-              <button type="button" className="btn btn-theme btn-sm" disabled={bulkBusy} onClick={() => { void selectEveryMatching() }}>
-                Select all {total.toLocaleString('en-IN')} matching records
+              <button type="button" className="btn btn-default btn-sm" disabled={bulkBusy} onClick={() => { void selectEveryMatching() }}>
+                Select all {total.toLocaleString('en-IN')}
               </button>
             ) : null}
-            <button type="button" className="btn btn-default btn-sm" disabled={bulkBusy} onClick={() => { void printSelected() }}>
-              <i className="fas fa-print" /> Print selected
+            <button type="button" className="btn btn-theme btn-sm" disabled={bulkBusy} onClick={() => { void printSelected() }}>
+              <i className="fas fa-print" /> Print Selected QR Labels
             </button>
             <button type="button" className="btn btn-default btn-sm" disabled={bulkBusy} onClick={() => { void exportSelected() }}>
               <i className="fas fa-download" /> Export selected

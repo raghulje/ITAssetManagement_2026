@@ -54,11 +54,19 @@ function summary(id: number, payload: Record<string, unknown>, row: {
 }) {
   const serial = String(payload.serial || '').trim()
   const orderNumber = String(payload.order_number || '').trim()
+  const assetTag = String(payload.asset_tag || '').trim()
+  const companyRaw = payload.company_id
+  const legalRaw = payload.legal_entity_id
+  const companyId = companyRaw != null && companyRaw !== '' ? Number(companyRaw) : null
+  const legalEntityId = legalRaw != null && legalRaw !== '' ? Number(legalRaw) : null
   return {
     id,
-    label: serial || orderNumber || 'Untitled draft',
+    label: serial || assetTag || orderNumber || 'Untitled draft',
     serial,
+    asset_tag: assetTag,
     order_number: orderNumber,
+    company_id: Number.isFinite(companyId as number) && (companyId as number) > 0 ? companyId : null,
+    legal_entity_id: Number.isFinite(legalEntityId as number) && (legalEntityId as number) > 0 ? legalEntityId : null,
     created_by: row.created_by,
     created_by_name: String(row.created_by_name || '').trim(),
     created_at: row.created_at,

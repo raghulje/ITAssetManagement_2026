@@ -21,6 +21,27 @@ import { useToast } from '../../components/Toast'
 import { useAuth } from '../../api/AuthContext'
 import { DomainSelect } from '../../components/DomainSelect'
 import { AssetFormTag } from '../../components/mascot/TagGuide'
+import {
+  TAG_FORM_ACTION,
+  TAG_FORM_FILL,
+  TAG_FORM_READY,
+  emitTagFormResult,
+  emitTagFormStep,
+  highlightTagField,
+  matchSelectOption,
+  pause,
+  type TagFormAction,
+  type TagFormFillStep,
+} from '../../components/mascot/tagFormDrive'
+import {
+  driveSelectPick,
+  hideTagRunner,
+  moveTagRunnerTo,
+  setTagRunnerSay,
+  showTagRunner,
+  tapElement,
+  typewriterValue,
+} from '../../components/mascot/tagDriveRunner'
 import { defaultDomainCode } from '../../lib/domainScope'
 
 type FormState = {
@@ -151,6 +172,8 @@ export default function AssetForm() {
   const lastSavedRef = useRef('')
   const aliveRef = useRef(true)
   const saveChain = useRef<Promise<void>>(Promise.resolve())
+  const tagDriveBusy = useRef(false)
+  const submitFromTag = useRef(false)
 
   const markDraftTouched = () => {
     touchedRef.current = true
@@ -166,6 +189,22 @@ export default function AssetForm() {
   const [loadedOfficeId, setLoadedOfficeId] = useState('')
   const [statuses, setStatuses] = useState<SelectOption[]>([])
   const [suppliers, setSuppliers] = useState<SelectOption[]>([])
+  const companiesRef = useRef(companies)
+  const departmentsRef = useRef(departments)
+  const locationsRef = useRef(locations)
+  const assetTypesRef = useRef(assetTypes)
+  const manufacturersRef = useRef(manufacturers)
+  const modelsRef = useRef(models)
+  const statusesRef = useRef(statuses)
+  const suppliersRef = useRef(suppliers)
+  companiesRef.current = companies
+  departmentsRef.current = departments
+  locationsRef.current = locations
+  assetTypesRef.current = assetTypes
+  manufacturersRef.current = manufacturers
+  modelsRef.current = models
+  statusesRef.current = statuses
+  suppliersRef.current = suppliers
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }))
@@ -173,6 +212,18 @@ export default function AssetForm() {
   const edit = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     markDraftTouched()
     set(key, value)
+  }
+
+  const optionsForField = (field: string): SelectOption[] => {
+    if (field === 'company_id') return companiesRef.current
+    if (field === 'department_id') return departmentsRef.current
+    if (field === 'rtd_location_id') return locationsRef.current
+    if (field === 'category_id') return assetTypesRef.current
+    if (field === 'manufacturer_id') return manufacturersRef.current
+    if (field === 'model_id') return modelsRef.current
+    if (field === 'status_id') return statusesRef.current
+    if (field === 'supplier_id') return suppliersRef.current
+    return []
   }
 
   useEffect(() => {
@@ -423,12 +474,21 @@ export default function AssetForm() {
     setImageMsg(`${f.name} queued — will upload when you create the asset`)
   }
 
-  const saveDraftNow = (snapshot: FormState) => {
-    if (isEdit || !touchedRef.current) return
+  const saveDraftNow = (snapshot: FormState, force = false): Promise<{ ok: boolean; draftId: number | null; message?: string }> => {
+    if (isEdit) return Promise.resolve({ ok: false, draftId: null, message: 'Drafts are only for create.' })
+    if (force) {
+      touchedRef.current = true
+      setDraftTouched(true)
+    }
+    if (!touchedRef.current) return Promise.resolve({ ok: false, draftId: draftIdRef.current, message: 'Nothing to save yet.' })
     const key = JSON.stringify(snapshot)
-    if (key === lastSavedRef.current) return
-    saveChain.current = saveChain.current.then(async () => {
-      if (key === lastSavedRef.current || !touchedRef.current) return
+    if (key === lastSavedRef.current && draftIdRef.current) {
+      return Promise.resolve({ ok: true, draftId: draftIdRef.current })
+    }
+    const job = saveChain.current.then(async () => {
+      if (key === lastSavedRef.current && draftIdRef.current && !force) {
+        return { ok: true, draftId: draftIdRef.current as number }
+      }
       try {
         const saved = await hardwareApi.saveDraft({
           id: draftIdRef.current,
@@ -443,13 +503,18 @@ export default function AssetForm() {
             initialDraftId.current = String(saved.id)
             const next = new URLSearchParams(window.location.search)
             next.set('draft', String(saved.id))
+            if (params.get('tag_guide') === '1') next.set('tag_guide', '1')
             navigate(`/hardware/create?${next.toString()}`, { replace: true })
           }
         }
-      } catch {
+        return { ok: true, draftId: saved.id }
+      } catch (e) {
         if (aliveRef.current) setDraftNote('Could not save the draft.')
+        return { ok: false, draftId: draftIdRef.current, message: e instanceof Error ? e.message : 'Could not save the draft.' }
       }
-    }).catch(() => undefined)
+    }).catch(() => ({ ok: false, draftId: draftIdRef.current, message: 'Could not save the draft.' }))
+    saveChain.current = job.then(() => undefined).catch(() => undefined)
+    return job
   }
 
   useEffect(() => {
@@ -486,7 +551,7 @@ export default function AssetForm() {
   useEffect(() => {
     if (isEdit) return
     aliveRef.current = true
-    const flush = () => saveDraftNow(formRef.current)
+    const flush = () => { void saveDraftNow(formRef.current) }
     window.addEventListener('pagehide', flush)
     return () => {
       aliveRef.current = false
@@ -573,21 +638,32 @@ export default function AssetForm() {
   }
 
   const submit = async () => {
+    const fromTag = submitFromTag.current
+    submitFromTag.current = false
+    const failTag = (message: string) => {
+      if (fromTag) emitTagFormResult({ ok: false, action: 'submit', message })
+    }
     setError('')
     if (!form.category_id || !form.manufacturer_id || !form.model_id || !form.status_id) {
-      setError('Asset type, manufacturer, model, and status are required')
+      const message = 'Asset type, manufacturer, model, and status are required'
+      setError(message)
       setTab('details')
+      failTag(message)
       return
     }
     if (!isEdit && !form.company_id && !form.legal_entity_id) {
-      setError('Company or legal entity is required to generate the asset tag')
+      const message = 'Company or legal entity is required to generate the asset tag'
+      setError(message)
       setTab('details')
+      failTag(message)
       return
     }
     const cost = Number(form.purchase_cost)
     if (!form.purchase_cost.trim() || !Number.isFinite(cost) || cost <= 0) {
-      setError('Purchase Cost (INR) is required')
+      const message = 'Purchase Cost (INR) is required'
+      setError(message)
       setTab('details')
+      failTag(message)
       return
     }
     if (!isEdit && (form.domain || 'it') === 'it' && form.serial.trim()) {
@@ -595,8 +671,10 @@ export default function AssetForm() {
         const clash = await hardwareApi.serialCheck(form.serial.trim())
         if (clash.taken && clash.asset) {
           setSerialClash(clash.asset)
-          setError(`Serial ${form.serial.trim()} is already on ${clash.asset.asset_tag}. Save is blocked.`)
+          const message = `Serial ${form.serial.trim()} is already on ${clash.asset.asset_tag}. Save is blocked.`
+          setError(message)
           setTab('details')
+          failTag(message)
           return
         }
       } catch {
@@ -604,8 +682,10 @@ export default function AssetForm() {
       }
     }
     if (isEdit && (form.domain || 'it') === 'it' && serialClash) {
-      setError(`Serial ${form.serial.trim()} is already on ${serialClash.asset_tag}. Save is blocked.`)
+      const message = `Serial ${form.serial.trim()} is already on ${serialClash.asset_tag}. Save is blocked.`
+      setError(message)
       setTab('details')
+      failTag(message)
       return
     }
     setBusy(true)
@@ -654,6 +734,7 @@ export default function AssetForm() {
       if (isEdit && id) {
         await hardwareApi.update(id, body)
         toast.success('Asset updated')
+        if (fromTag) emitTagFormResult({ ok: true, action: 'submit', message: `Updated ${form.asset_tag || id}.` })
         navigate(fromEmployeeId ? `/employees/${fromEmployeeId}` : `/hardware/${id}${returnQs}`)
         return
       }
@@ -698,13 +779,161 @@ export default function AssetForm() {
         await hardwareApi.discardDraft(draftId).catch(() => undefined)
         draftIdRef.current = null
       }
+      if (fromTag) {
+        emitTagFormResult({
+          ok: true,
+          action: 'submit',
+          message: newId ? `Created asset #${newId}.` : 'Asset created.',
+        })
+      }
       navigate(newId ? `/hardware/${newId}` : '/hardware')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Save failed')
+      const message = e instanceof Error ? e.message : 'Save failed'
+      setError(message)
+      failTag(message)
     } finally {
       setBusy(false)
     }
   }
+
+  const submitRef = useRef(submit)
+  submitRef.current = submit
+
+  useEffect(() => {
+    if (loading) return
+    const timer = window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent(TAG_FORM_READY, {
+        detail: { mode: isEdit ? 'edit' : 'create' },
+      }))
+    }, 250)
+
+    const applyStep = async (step: TagFormFillStep) => {
+      const key = step.field as keyof FormState
+      if (!(key in empty)) return
+      const wrap = document.querySelector(`[data-tag-field="${step.field}"]`) as HTMLElement | null
+      highlightTagField(step.field, 1400)
+      emitTagFormStep(step.label, step.field)
+      setTagRunnerSay(`Typing ${step.label}…`)
+      await moveTagRunnerTo(wrap || step.field)
+
+      if (step.byLabel) {
+        if (key === 'model_id') await pause(500)
+        const matched = matchSelectOption(optionsForField(step.field), step.value)
+        if (!matched) {
+          setError(`Tag could not match “${step.value}” for ${step.label}.`)
+          return
+        }
+        setTagRunnerSay(`Picking ${step.label}…`)
+        if (wrap) {
+          const native = wrap.querySelector('select') as HTMLSelectElement | null
+          if (native) {
+            native.focus({ preventScroll: true })
+            await pause(280)
+            edit(key, matched as FormState[typeof key])
+            await pause(320)
+          } else {
+            const driven = await driveSelectPick(wrap, { value: matched, label: step.value })
+            if (!driven) edit(key, matched as FormState[typeof key])
+            await pause(200)
+          }
+        } else {
+          edit(key, matched as FormState[typeof key])
+        }
+        if (key === 'category_id') {
+          set('model_id', '')
+          await pause(550)
+        }
+        return
+      }
+
+      let nextValue = step.value
+      if (key === 'serial') nextValue = nextValue.toUpperCase()
+      const input = wrap?.querySelector('input, textarea') as HTMLInputElement | HTMLTextAreaElement | null
+      setTagRunnerSay(`Typing ${step.label}…`)
+      await typewriterValue(
+        (v) => edit(key, v as FormState[typeof key]),
+        nextValue,
+        { input },
+      )
+      await pause(220)
+    }
+
+    const onFill = (event: Event) => {
+      const detail = (event as CustomEvent<{ steps?: TagFormFillStep[] }>).detail
+      const steps = detail?.steps || []
+      if (!steps.length || tagDriveBusy.current) return
+      tagDriveBusy.current = true
+      void (async () => {
+        showTagRunner('On it…')
+        try {
+          setTab('details')
+          for (const step of steps) await applyStep(step)
+          setTagRunnerSay('Your turn')
+          emitTagFormResult({ ok: true, action: 'fill' })
+          await pause(500)
+        } catch (e) {
+          emitTagFormResult({
+            ok: false,
+            action: 'fill',
+            message: e instanceof Error ? e.message : 'Fill failed',
+          })
+        } finally {
+          hideTagRunner()
+          tagDriveBusy.current = false
+        }
+      })()
+    }
+
+    const onAction = (event: Event) => {
+      const action = (event as CustomEvent<{ action?: TagFormAction }>).detail?.action
+      if (!action) return
+      void (async () => {
+        if (action === 'cancel') {
+          const cancelBtn = document.querySelector('.page-form-actions a.btn-default, .page-form a.btn-default') as HTMLElement | null
+          showTagRunner('Stopping…')
+          if (cancelBtn) await tapElement(cancelBtn)
+          hideTagRunner()
+          emitTagFormResult({ ok: true, action: 'cancel', message: 'Stopped.' })
+          navigate(isEdit && id ? `/hardware/${id}` : '/hardware')
+          return
+        }
+        if (action === 'draft') {
+          const draftBtn = document.querySelector('[data-testid="asset-form-save-draft"]') as HTMLElement | null
+          showTagRunner('Saving draft…')
+          if (draftBtn) await tapElement(draftBtn)
+          else await tapElement(null)
+          const saved = await saveDraftNow(formRef.current, true)
+          hideTagRunner()
+          emitTagFormResult({
+            ok: saved.ok,
+            action: 'draft',
+            draftId: saved.draftId,
+            message: saved.ok
+              ? `Draft saved${saved.draftId ? ` (#${saved.draftId})` : ''}.`
+              : (saved.message || 'Could not save draft.'),
+          })
+          return
+        }
+        if (action === 'submit') {
+          const submitBtn = document.querySelector('[data-testid="asset-form-submit"]') as HTMLElement | null
+          showTagRunner(isEdit ? 'Updating…' : 'Creating…')
+          if (submitBtn) await tapElement(submitBtn)
+          submitFromTag.current = true
+          await submitRef.current()
+          hideTagRunner()
+        }
+      })()
+    }
+
+    window.addEventListener(TAG_FORM_FILL, onFill as EventListener)
+    window.addEventListener(TAG_FORM_ACTION, onAction as EventListener)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener(TAG_FORM_FILL, onFill as EventListener)
+      window.removeEventListener(TAG_FORM_ACTION, onAction as EventListener)
+      hideTagRunner()
+    }
+  }, [loading, isEdit, id, navigate])
 
   if (loading) {
     return (
@@ -714,8 +943,11 @@ export default function AssetForm() {
     )
   }
 
+  const tagGuide = params.get('tag_guide') === '1' || Boolean(params.get('draft'))
+
   return (
     <AppLayout title={isEdit ? 'Update Asset' : 'Create Asset'} subtitle="Company, department & location masters">
+      <div className={tagGuide ? 'tag-cobrowse-target' : undefined}>
       <AssetFormTag
         isEdit={isEdit}
         categoryId={form.category_id}
@@ -762,6 +994,12 @@ export default function AssetForm() {
           onSubmit={() => { void submit() }}
           submitLabel={busy ? 'Saving…' : isEdit ? 'Update' : 'Create'}
           submitDisabled={busy}
+          onSaveDraft={!isEdit ? () => { void saveDraftNow(formRef.current, true).then((r) => {
+            if (r.ok) toast.success(r.draftId ? `Draft #${r.draftId} saved` : 'Draft saved')
+            else toast.error(r.message || 'Could not save draft')
+          }) } : undefined}
+          draftLabel="Save draft"
+          draftDisabled={busy}
         >
           <DomainSelect
             value={form.domain}
@@ -770,6 +1008,7 @@ export default function AssetForm() {
             required
           />
 
+          <div data-tag-field="company_id" data-testid="asset-form-company_id">
           <CompanyEntityFields
             required
             companyId={form.company_id}
@@ -780,9 +1019,11 @@ export default function AssetForm() {
             onLegalEntityChange={(v) => set('legal_entity_id', v)}
             onLegalEntityTouched={markDraftTouched}
           />
+          </div>
 
           <MasterSelect
             label="Department"
+            tagField="department_id"
             value={form.department_id}
             options={departments}
             onChange={(v) => edit('department_id', v)}
@@ -800,6 +1041,7 @@ export default function AssetForm() {
 
           <MasterSelect
             label="Default Location"
+            tagField="rtd_location_id"
             required
             value={form.rtd_location_id}
             options={locations}
@@ -841,6 +1083,7 @@ export default function AssetForm() {
 
           <MasterSelect
             label="Asset type"
+            tagField="category_id"
             required
             value={form.category_id}
             options={assetTypes}
@@ -864,6 +1107,7 @@ export default function AssetForm() {
 
           <MasterSelect
             label="Manufacturer"
+            tagField="manufacturer_id"
             required
             value={form.manufacturer_id}
             options={manufacturers}
@@ -892,7 +1136,7 @@ export default function AssetForm() {
             </p>
           </Field>
 
-          <Field label="Old Asset Tag">
+          <Field label="Old Asset Tag" tagField="old_asset_tag">
             <input
               className="form-control"
               value={form.old_asset_tag}
@@ -904,7 +1148,7 @@ export default function AssetForm() {
             </p>
           </Field>
 
-          <Field label="Serial">
+          <Field label="Serial" tagField="serial">
             <input
               className="form-control"
               value={form.serial}
@@ -925,34 +1169,34 @@ export default function AssetForm() {
 
           {form.domain === 'admin' ? (
             <>
-              <Field label="Color">
+              <Field label="Color" tagField="color">
                 <input className="form-control" value={form.color} onChange={(e) => edit('color', e.target.value)} />
               </Field>
-              <Field label="Material">
+              <Field label="Material" tagField="material">
                 <input className="form-control" value={form.material} onChange={(e) => edit('material', e.target.value)} />
               </Field>
-              <Field label="Condition">
+              <Field label="Condition" tagField="spec_condition">
                 <input className="form-control" value={form.spec_condition} onChange={(e) => edit('spec_condition', e.target.value)} />
               </Field>
             </>
           ) : (
             <>
-              <Field label="Processor">
+              <Field label="Processor" tagField="processor">
                 <input className="form-control" value={form.processor} onChange={(e) => edit('processor', e.target.value)} />
               </Field>
-              <Field label="RAM">
+              <Field label="RAM" tagField="ram">
                 <input className="form-control" value={form.ram} onChange={(e) => edit('ram', e.target.value)} />
               </Field>
-              <Field label="Storage">
+              <Field label="Storage" tagField="storage">
                 <input className="form-control" value={form.storage} onChange={(e) => edit('storage', e.target.value)} />
               </Field>
-              <Field label="Operating System">
+              <Field label="Operating System" tagField="os">
                 <input className="form-control" value={form.os} onChange={(e) => edit('os', e.target.value)} />
               </Field>
-              <Field label="MAC Address">
+              <Field label="MAC Address" tagField="mac_address">
                 <input className="form-control" value={form.mac_address} onChange={(e) => edit('mac_address', e.target.value)} />
               </Field>
-              <Field label="IP Address">
+              <Field label="IP Address" tagField="ip_address">
                 <input className="form-control" value={form.ip_address} onChange={(e) => edit('ip_address', e.target.value)} />
               </Field>
             </>
@@ -960,6 +1204,7 @@ export default function AssetForm() {
 
           <MasterSelect
             label="Model"
+            tagField="model_id"
             required
             value={form.model_id}
             options={models}
@@ -980,7 +1225,7 @@ export default function AssetForm() {
             }}
           />
 
-          <Field label="Status" required>
+          <Field label="Status" required tagField="status_id">
             <select
               className="form-control"
               value={form.status_id}
@@ -1015,6 +1260,7 @@ export default function AssetForm() {
 
           <MasterSelect
             label="Supplier / Vendor"
+            tagField="supplier_id"
             value={form.supplier_id}
             options={suppliers}
             onChange={(v) => edit('supplier_id', v)}
@@ -1027,14 +1273,14 @@ export default function AssetForm() {
             }}
           />
 
-          <Field label="Purchase Date">
+          <Field label="Purchase Date" tagField="purchase_date">
             <DateField
               value={form.purchase_date}
               onChange={(v) => edit('purchase_date', v)}
             />
           </Field>
 
-          <Field label="Purchase Cost (INR)" required>
+          <Field label="Purchase Cost (INR)" required tagField="purchase_cost">
             <input
               type="number"
               min="0.01"
@@ -1047,7 +1293,7 @@ export default function AssetForm() {
             />
           </Field>
 
-          <Field label="Purchase Order Number">
+          <Field label="Purchase Order Number" tagField="order_number">
             <input
               className="form-control"
               value={form.order_number}
@@ -1056,7 +1302,7 @@ export default function AssetForm() {
             />
           </Field>
 
-          <Field label="Warranty (months)">
+          <Field label="Warranty (months)" tagField="warranty_months">
             <input
               type="number"
               className="form-control"
@@ -1065,7 +1311,7 @@ export default function AssetForm() {
             />
           </Field>
 
-          <Field label="EOL Date">
+          <Field label="EOL Date" tagField="asset_eol_date">
             <DateField
               value={form.asset_eol_date}
               onChange={(v) => edit('asset_eol_date', v)}
@@ -1074,7 +1320,7 @@ export default function AssetForm() {
             <span className="help-block">Optional override. If empty, EOL is purchase date + model EOL months.</span>
           </Field>
 
-          <Field label="Notes" full>
+          <Field label="Notes" full tagField="notes">
             <textarea
               className="form-control"
               value={form.notes}
@@ -1151,6 +1397,7 @@ export default function AssetForm() {
           </div>
         </>
       )}
+      </div>
     </AppLayout>
   )
 }
