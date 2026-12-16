@@ -7,7 +7,7 @@ export function ensureInterns(): Promise<void> {
     ready = run(`
       CREATE TABLE IF NOT EXISTS interns (
         id INT UNSIGNED NOT NULL AUTO_INCREMENT,
-        intern_code VARCHAR(16) NOT NULL,
+        intern_code VARCHAR(32) NOT NULL,
         first_name VARCHAR(100) NOT NULL,
         last_name VARCHAR(100) NOT NULL DEFAULT '',
         email VARCHAR(191) NULL,
@@ -35,6 +35,15 @@ export function ensureInterns(): Promise<void> {
           MODIFY COLUMN assigned_type ENUM('user','location','asset','employee','consultant','intern') NULL
         `)
       }
+      await run(`
+        ALTER TABLE interns
+        MODIFY COLUMN intern_code VARCHAR(32) NOT NULL
+      `)
+      await run(`
+        UPDATE interns
+        SET intern_code = CONCAT('INT-', LPAD(SUBSTRING(intern_code, 5), 10, '0'))
+        WHERE intern_code REGEXP '^INT-[0-9]{1,9}$'
+      `)
     }).catch((err) => {
       ready = null
       throw err
@@ -51,7 +60,7 @@ export async function nextInternCode(): Promise<string> {
     WHERE intern_code REGEXP '^INT-[0-9]+$'
   `)
   const next = Number(row?.n || 0) + 1
-  return `INT-${String(next).padStart(4, '0')}`
+  return `INT-${String(next).padStart(10, '0')}`
 }
 
 export function internLabel(row: { first_name?: string | null; last_name?: string | null; intern_code?: string | null }) {

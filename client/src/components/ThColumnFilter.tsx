@@ -70,6 +70,7 @@ export function ThColumnFilter({
     { value: '', label: allLabel },
     ...options.map(filterChoice).filter((o) => o.label && o.label !== allLabel && o.value !== ''),
   ]
+  const selectedLabel = items.find((opt) => opt.value === value)?.label || value
 
   return (
     <div className={`th-col-filter${active ? ' is-filtered' : ''}`}>
@@ -81,7 +82,7 @@ export function ThColumnFilter({
         aria-expanded={open}
         aria-controls={menuId}
         onClick={() => setOpen((o) => !o)}
-        title={active ? `${label}: ${value}` : `Filter ${label}`}
+        title={active ? `${label}: ${selectedLabel}` : `Filter ${label}`}
       >
         <span className="th-col-filter-label">
           {label}

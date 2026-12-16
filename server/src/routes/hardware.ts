@@ -265,6 +265,7 @@ async function listIds(req: { query: Record<string, unknown>; user?: { permissio
   const sortMap: Record<string, string> = {
     id: 'a.id',
     asset_tag: 'a.asset_tag',
+    old_asset_tag: 'a.old_asset_tag',
     name: 'a.name',
     serial: 'a.serial',
     model: 'm.name',

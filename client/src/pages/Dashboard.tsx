@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import AppLayout from '../layout/AppLayout'
 import { AppSelect, SmallBox, StatusBadge } from '../components/ui'
+import { ThColumnFilter } from '../components/ThColumnFilter'
 import {
   accessoriesApi,
   api,
@@ -40,6 +41,38 @@ type DashRow = {
   status?: string
   statusType?: string
   href: string
+}
+
+type AssetDashRow = {
+  id: number
+  asset_tag: string
+  old_asset_tag: string
+  serial: string
+  model: string
+  status: string
+  statusType: string
+  assigned_to: string
+  registered_by: string
+  location: string
+  company: string
+  href: string
+}
+
+const ASSET_MODULES: DashModule[] = ['assets', 'assigned', 'stock', 'eol']
+
+function isAssetModule(mod: DashModule) {
+  return ASSET_MODULES.includes(mod)
+}
+
+function textOf(v: unknown) {
+  const s = v == null ? '' : String(v).trim()
+  return s
+}
+
+function personName(value: unknown) {
+  if (!value || typeof value !== 'object') return ''
+  const user = value as { name?: string | null; username?: string | null }
+  return textOf(user.name) || textOf(user.username)
 }
 
 const emptyCounts: DashCounts = {
@@ -126,8 +159,17 @@ export default function Dashboard() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [activeModule, setActiveModule] = useState<DashModule>('assets')
   const [rows, setRows] = useState<DashRow[]>([])
+  const [assetRows, setAssetRows] = useState<AssetDashRow[]>([])
   const [tableTotal, setTableTotal] = useState(0)
   const [tableLoading, setTableLoading] = useState(false)
+  const [statusFilter, setStatusFilter] = useState('')
+  const [assigneeFilter, setAssigneeFilter] = useState('')
+  const [registeredBy, setRegisteredBy] = useState('')
+  const [statusOptions, setStatusOptions] = useState<string[]>([])
+  const [assigneeOptions, setAssigneeOptions] = useState<string[]>([])
+  const [registrars, setRegistrars] = useState<Array<{ id: number; name: string; count?: number }>>([])
+  const [sort, setSort] = useState('id')
+  const [order, setOrder] = useState<'asc' | 'desc'>('desc')
   const [flash, setFlash] = useState(false)
   const tableRef = useRef<HTMLElement | null>(null)
 
@@ -206,6 +248,9 @@ export default function Dashboard() {
 
   const selectModule = useCallback((mod: DashModule) => {
     setActiveModule(mod)
+    setStatusFilter('')
+    setAssigneeFilter('')
+    setRegisteredBy('')
     setFlash(false)
     if (revealTimer.current) window.clearTimeout(revealTimer.current)
     const wait = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1100
@@ -226,54 +271,44 @@ export default function Dashboard() {
       ...filterParams,
       limit: 25,
       offset: 0,
-      sort: 'id',
-      order: 'desc',
+      sort,
+      order,
+      status_value: statusFilter || undefined,
+      assigned_name: assigneeFilter || undefined,
+      registered_by: registeredBy || undefined,
     }
 
-    async function load() {
-      if (activeModule === 'assets') {
-        const res = await hardwareApi.list(base)
-        return {
-          total: res.total || res.rows?.length || 0,
-          rows: (res.rows || []).map((r) => ({
-            id: Number(r.id),
-            primary: String(r.asset_tag || `Asset #${r.id}`),
-            secondary: String(r.name || nestName(r.model)),
-            meta: [nestName(r.location), nestName(r.company)].filter((x) => x !== '—').join(' · ') || '—',
-            status: String((r.status as { name?: string } | undefined)?.name || (r.is_assigned ? 'Assigned' : '—')),
-            statusType: String(r.is_assigned ? 'deployed' : r.status_type || ''),
-            href: `/hardware/${r.id}`,
-          })),
-        }
+    function toAssetRow(r: Record<string, unknown>, fallbackStatus = ''): AssetDashRow {
+      const assigned = r.assigned_to as { id?: number; name?: string } | null | undefined
+      const isAssigned = Boolean(assigned && (assigned.id != null || assigned.name))
+      const status = r.status as { name?: string; status_type?: string } | undefined
+      const model = r.model as { name?: string } | undefined
+      return {
+        id: Number(r.id),
+        asset_tag: textOf(r.asset_tag),
+        old_asset_tag: textOf(r.old_asset_tag),
+        serial: textOf(r.serial),
+        model: textOf(model?.name || r.model_name),
+        status: isAssigned ? 'Assigned' : textOf(status?.name || fallbackStatus),
+        statusType: isAssigned ? 'deployed' : textOf(status?.status_type || r.status_type),
+        assigned_to: textOf(assigned?.name),
+        registered_by: personName(r.registered_by),
+        location: textOf((r.location as { name?: string } | undefined)?.name),
+        company: textOf((r.company as { name?: string } | undefined)?.name),
+        href: `/hardware/${r.id}`,
       }
-      if (activeModule === 'assigned') {
-        const res = await hardwareApi.list({ ...base, status_type: 'Assigned' })
+    }
+
+    async function load(): Promise<{ total: number; rows: DashRow[]; assetRows: AssetDashRow[] }> {
+      if (activeModule === 'assets' || activeModule === 'assigned' || activeModule === 'stock') {
+        const res = await hardwareApi.list({
+          ...base,
+          status_type: activeModule === 'assigned' ? 'Assigned' : activeModule === 'stock' ? 'RTD' : undefined,
+        })
         return {
           total: res.total || res.rows?.length || 0,
-          rows: (res.rows || []).map((r) => ({
-            id: Number(r.id),
-            primary: String(r.asset_tag || `Asset #${r.id}`),
-            secondary: nestName(r.assigned_to) || String(r.name || '—'),
-            meta: [nestName(r.model), nestName(r.location)].filter((x) => x !== '—').join(' · ') || '—',
-            status: 'Assigned',
-            statusType: 'deployed',
-            href: `/hardware/${r.id}`,
-          })),
-        }
-      }
-      if (activeModule === 'stock') {
-        const res = await hardwareApi.list({ ...base, status_type: 'RTD' })
-        return {
-          total: res.total || res.rows?.length || 0,
-          rows: (res.rows || []).map((r) => ({
-            id: Number(r.id),
-            primary: String(r.asset_tag || `Asset #${r.id}`),
-            secondary: String(r.name || nestName(r.model)),
-            meta: [nestName(r.location), nestName(r.company)].filter((x) => x !== '—').join(' · ') || '—',
-            status: String((r.status as { name?: string } | undefined)?.name || 'In Stock'),
-            statusType: String(r.status_type || 'deployable'),
-            href: `/hardware/${r.id}`,
-          })),
+          rows: [],
+          assetRows: (res.rows || []).map((r) => toAssetRow(r)),
         }
       }
       if (activeModule === 'eol') {
@@ -282,19 +317,15 @@ export default function Dashboard() {
           if (v !== undefined && v !== '') q.set(k, String(v))
         })
         const res = await api<{ rows?: Record<string, unknown>[]; total?: number }>(`/hardware/eol/due?${q}`)
-        const list = (res.rows || []).slice(0, 25)
-        return {
-          total: res.total || list.length,
-          rows: list.map((r) => ({
-            id: Number(r.id),
-            primary: String(r.asset_tag || `Asset #${r.id}`),
-            secondary: String(r.name || nestName(r.model)),
-            meta: [nestName(r.location), String(r.asset_eol_date || '')].filter(Boolean).join(' · ') || '—',
-            status: 'EOL due',
-            statusType: 'undeployable',
-            href: `/hardware/${r.id}`,
-          })),
+        let list = (res.rows || []).map((r) => toAssetRow(r, 'EOL due'))
+        if (statusFilter) list = list.filter((r) => r.status === statusFilter)
+        if (assigneeFilter) list = list.filter((r) => (assigneeFilter === '—' ? !r.assigned_to : r.assigned_to === assigneeFilter))
+        if (registeredBy) {
+          const name = registrars.find((user) => String(user.id) === registeredBy)?.name || ''
+          if (name) list = list.filter((r) => r.registered_by === name)
         }
+        const total = list.length
+        return { total, rows: [], assetRows: list.slice(0, 25) }
       }
       if (activeModule === 'licenses') {
         const res = await licensesApi.list({
@@ -305,6 +336,7 @@ export default function Dashboard() {
         })
         return {
           total: res.total || res.rows?.length || 0,
+          assetRows: [],
           rows: (res.rows || []).map((r) => ({
             id: Number(r.id),
             primary: String(r.name || `License #${r.id}`),
@@ -325,6 +357,7 @@ export default function Dashboard() {
         const path = `/${activeModule}`
         return {
           total: res.total || res.rows?.length || 0,
+          assetRows: [],
           rows: (res.rows || []).map((r) => ({
             id: Number(r.id),
             primary: String(r.name || `#${r.id}`),
@@ -339,6 +372,7 @@ export default function Dashboard() {
       const people = (res.rows || []).filter((r) => employeeIsActive(r))
       return {
         total: res.total || people.length,
+        assetRows: [],
         rows: people.map((r) => ({
           id: Number(r.id),
           primary: String(r.name || r.employee_code || `#${r.id}`),
@@ -355,11 +389,13 @@ export default function Dashboard() {
       .then((next) => {
         if (cancelled) return
         setRows(next.rows)
+        setAssetRows(next.assetRows)
         setTableTotal(next.total)
       })
       .catch(() => {
         if (cancelled) return
         setRows([])
+        setAssetRows([])
         setTableTotal(0)
       })
       .finally(() => {
@@ -369,7 +405,31 @@ export default function Dashboard() {
     return () => {
       cancelled = true
     }
-  }, [activeModule, filterParams, companyId, activeDomain])
+  }, [activeModule, filterParams, companyId, activeDomain, statusFilter, assigneeFilter, registeredBy, sort, order])
+
+  useEffect(() => {
+    if (!isAssetModule(activeModule)) return
+    let cancelled = false
+    hardwareApi.facets({
+      status_type: activeModule === 'assigned' ? 'Assigned' : activeModule === 'stock' ? 'RTD' : undefined,
+      company_id: companyId || undefined,
+      location_id: locationId || undefined,
+      period_from: period.range.from || undefined,
+      period_to: period.range.to || undefined,
+      domain: activeDomain,
+    }).then((f) => {
+      if (cancelled) return
+      setStatusOptions(f.statuses || [])
+      setAssigneeOptions(f.assignees || [])
+      setRegistrars(f.registrars || [])
+    }).catch(() => {
+      if (cancelled) return
+      setStatusOptions([])
+      setAssigneeOptions([])
+      setRegistrars([])
+    })
+    return () => { cancelled = true }
+  }, [activeModule, companyId, locationId, period.range.from, period.range.to, activeDomain])
 
   const hasFilters = Boolean(companyId || locationId || period.range.from)
   const activeFilterCount = filterCount(companyId, locationId, period)
@@ -377,8 +437,24 @@ export default function Dashboard() {
   const clearFilters = () => {
     setCompanyId('')
     setLocationId('')
+    setStatusFilter('')
+    setAssigneeFilter('')
+    setRegisteredBy('')
     setPeriod(getEmptyPeriodState())
   }
+
+  const toggleSort = (key: string) => {
+    if (sort === key) setOrder((current) => (current === 'asc' ? 'desc' : 'asc'))
+    else {
+      setSort(key)
+      setOrder('asc')
+    }
+  }
+
+  const showAssetColumns = isAssetModule(activeModule)
+  const assetColSpan = 9
+  const blank = <span className="cell-muted">—</span>
+  const cell = (value: string) => (value ? value : blank)
 
   const companyOptions = [
     { value: '', label: 'All companies' },
@@ -580,7 +656,7 @@ export default function Dashboard() {
             <p className="dash-records-kicker">Records</p>
             <h2 className="dash-records-title">{moduleMeta.title}</h2>
             <p className="dash-records-sub">
-              {tableLoading ? 'Loading…' : `${tableTotal.toLocaleString()} matching · showing ${rows.length}`}
+              {tableLoading ? 'Loading…' : `${tableTotal.toLocaleString()} matching · showing ${showAssetColumns ? assetRows.length : rows.length}`}
             </p>
           </div>
           <Link to={moduleMeta.fullHref(hrefFilters)} className="btn btn-theme btn-sm">
@@ -588,40 +664,139 @@ export default function Dashboard() {
           </Link>
         </div>
         <div className="dash-records-table-wrap">
-          <table className="table table-striped dash-records-table">
-            <thead>
-              <tr>
-                <th>Record</th>
-                <th>Detail</th>
-                <th>Context</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tableLoading ? (
-                <tr><td colSpan={4} className="text-muted">Loading records…</td></tr>
-              ) : rows.length === 0 ? (
-                <tr><td colSpan={4} className="text-muted">No records for this card yet.</td></tr>
-              ) : (
-                rows.map((r) => (
-                  <tr key={`${activeModule}-${r.id}`}>
-                    <td>
-                      <Link to={r.href} className="dash-records-primary">{r.primary}</Link>
-                    </td>
-                    <td>{r.secondary}</td>
-                    <td>{r.meta}</td>
-                    <td>
-                      {r.statusType ? (
-                        <StatusBadge status={r.status || '—'} type={r.statusType} />
-                      ) : (
-                        <span className="label label-default">{r.status || '—'}</span>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+          {showAssetColumns ? (
+            <table className="table table-striped dash-records-table dash-records-table--assets">
+              <thead>
+                <tr>
+                  <th>
+                    <button type="button" className="th-sort" onClick={() => toggleSort('asset_tag')}>
+                      Asset Tag{sort === 'asset_tag' ? (order === 'asc' ? ' ↑' : ' ↓') : ''}
+                    </button>
+                  </th>
+                  <th>
+                    <button type="button" className="th-sort" onClick={() => toggleSort('old_asset_tag')}>
+                      Old Asset Tag{sort === 'old_asset_tag' ? (order === 'asc' ? ' ↑' : ' ↓') : ''}
+                    </button>
+                  </th>
+                  <th>
+                    <button type="button" className="th-sort" onClick={() => toggleSort('serial')}>
+                      Serial{sort === 'serial' ? (order === 'asc' ? ' ↑' : ' ↓') : ''}
+                    </button>
+                  </th>
+                  <th>
+                    <button type="button" className="th-sort" onClick={() => toggleSort('model')}>
+                      Model{sort === 'model' ? (order === 'asc' ? ' ↑' : ' ↓') : ''}
+                    </button>
+                  </th>
+                  <th>
+                    <ThColumnFilter label="Status" value={statusFilter} options={statusOptions} onChange={setStatusFilter} allLabel="All" />
+                  </th>
+                  <th>
+                    <ThColumnFilter label="Assigned To" value={assigneeFilter} options={assigneeOptions} onChange={setAssigneeFilter} allLabel="All" />
+                  </th>
+                  <th>
+                    <ThColumnFilter
+                      label="Registered by"
+                      value={registeredBy}
+                      options={registrars.map((user) => ({
+                        value: String(user.id),
+                        label: user.name,
+                        badge: user.count,
+                      }))}
+                      onChange={setRegisteredBy}
+                      allLabel="All"
+                    />
+                  </th>
+                  <th>
+                    <ThColumnFilter
+                      label="Location"
+                      value={locationId}
+                      options={locations.map((loc) => ({ value: String(loc.id), label: loc.text }))}
+                      onChange={setLocationId}
+                      allLabel="All"
+                    />
+                  </th>
+                  <th>
+                    <ThColumnFilter
+                      label="Company"
+                      value={companyId}
+                      options={companies.map((company) => ({ value: String(company.id), label: company.text }))}
+                      onChange={setCompanyId}
+                      allLabel="All"
+                    />
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {tableLoading ? (
+                  <tr><td colSpan={assetColSpan} className="text-muted">Loading records…</td></tr>
+                ) : assetRows.length === 0 ? (
+                  <tr><td colSpan={assetColSpan} className="text-muted">No records for this card yet.</td></tr>
+                ) : (
+                  assetRows.map((r) => (
+                    <tr key={`${activeModule}-${r.id}`}>
+                      <td><Link to={r.href} className="dash-records-primary">{r.asset_tag || `Asset #${r.id}`}</Link></td>
+                      <td>{cell(r.old_asset_tag)}</td>
+                      <td>{cell(r.serial)}</td>
+                      <td>{cell(r.model)}</td>
+                      <td>{r.status ? <StatusBadge status={r.status} type={r.statusType} /> : blank}</td>
+                      <td>{cell(r.assigned_to)}</td>
+                      <td>
+                        {r.registered_by ? (
+                          <span className="registrar-cell">
+                            <span>{r.registered_by}</span>
+                            {(() => {
+                              const count = registrars.find((user) => user.name === r.registered_by)?.count
+                              return count != null ? (
+                                <span className="count-badge" title={`${count.toLocaleString('en-IN')} assets`}>{count.toLocaleString('en-IN')}</span>
+                              ) : null
+                            })()}
+                          </span>
+                        ) : blank}
+                      </td>
+                      <td className="col-location" title={r.location}>{cell(r.location)}</td>
+                      <td className="col-company" title={r.company}>{cell(r.company)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          ) : (
+            <table className="table table-striped dash-records-table">
+              <thead>
+                <tr>
+                  <th>Record</th>
+                  <th>Detail</th>
+                  <th>Context</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tableLoading ? (
+                  <tr><td colSpan={4} className="text-muted">Loading records…</td></tr>
+                ) : rows.length === 0 ? (
+                  <tr><td colSpan={4} className="text-muted">No records for this card yet.</td></tr>
+                ) : (
+                  rows.map((r) => (
+                    <tr key={`${activeModule}-${r.id}`}>
+                      <td>
+                        <Link to={r.href} className="dash-records-primary">{r.primary}</Link>
+                      </td>
+                      <td>{r.secondary}</td>
+                      <td>{r.meta}</td>
+                      <td>
+                        {r.statusType ? (
+                          <StatusBadge status={r.status || '—'} type={r.statusType} />
+                        ) : (
+                          <span className="label label-default">{r.status || '—'}</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          )}
         </div>
       </section>
     </AppLayout>

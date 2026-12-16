@@ -252,8 +252,8 @@ export default function AssetsList() {
         )
       },
     },
-    { key: 'location', label: 'Location', sortable: true, render: (r) => cell(r.location) },
-    { key: 'company', label: 'Company', sortable: true, render: (r) => cell(r.company) },
+    { key: 'location', label: 'Location', sortable: false, render: (r) => cell(r.location) },
+    { key: 'company', label: 'Company', sortable: false, render: (r) => cell(r.company) },
     {
       key: 'actions',
       label: 'Actions',
@@ -864,6 +864,22 @@ export default function AssetsList() {
                           badge: user.count,
                         }))}
                         onChange={setRegisteredBy}
+                        allLabel="All"
+                      />
+                    ) : c.key === 'location' ? (
+                      <ThColumnFilter
+                        label="Location"
+                        value={locationId}
+                        options={locations.map((loc) => ({ value: String(loc.id), label: loc.text }))}
+                        onChange={setLocationId}
+                        allLabel="All"
+                      />
+                    ) : c.key === 'company' ? (
+                      <ThColumnFilter
+                        label="Company"
+                        value={companyId}
+                        options={companies.map((company) => ({ value: String(company.id), label: company.text }))}
+                        onChange={setCompanyId}
                         allLabel="All"
                       />
                     ) : c.sortable ? (

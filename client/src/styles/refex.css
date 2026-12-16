@@ -4448,6 +4448,8 @@ table.table tr.is-selected td { background: rgba(18, 181, 168, 0.08); }
 }
 .dash-records-table-wrap { overflow-x: auto; }
 .dash-records-table { margin: 0; }
+.dash-records-table--assets { min-width: 1180px; }
+.dash-records-table th { white-space: nowrap; }
 .dash-records-primary { font-weight: 700; }
 .is-dash-card-active .small-box,
 .small-box-button.is-active .small-box {
