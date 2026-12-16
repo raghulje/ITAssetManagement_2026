@@ -18,8 +18,8 @@
   flex-direction: column;
   gap: 16px;
   color: var(--vad-ink);
-  max-width: 1280px;
-  margin: 0 auto;
+  width: 100%;
+  max-width: none;
 }
 
 .vad-form-banner {
