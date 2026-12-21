@@ -220,6 +220,7 @@ export async function notificationAdminSnapshot() {
     })),
     resolved_ops_emails: ops,
     resolved_eol_emails: await resolveEolRecipients(),
+    amc: await (await import('./amcAlerts.js')).amcReminderConfig(),
     categories: [
       { key: 'custody', label: 'Assign / unassign / replace (assets, licenses, accessories…)' },
       { key: 'maintenance', label: 'Maintenance scheduled / updated / completed' },

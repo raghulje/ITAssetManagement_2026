@@ -123,6 +123,7 @@ export const EMAIL_TYPE_LABELS: Record<string, string> = {
   inventory: 'Inventory added',
   crud: 'Asset created / deleted',
   eol_warranty: 'EOL / warranty reminder',
+  amc_reminder: 'AMC reminder',
   license_renewal: 'License renewal',
   battery_calls: 'Battery call completed',
   battery_issue: 'Battery issue submitted',

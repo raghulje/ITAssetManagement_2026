@@ -42,6 +42,10 @@ type FormState = {
   purchase_cost: string
   order_number: string
   warranty_months: string
+  amc_enabled: string
+  amc_period: string
+  amc_start: string
+  amc_end: string
   asset_eol_date: string
   notes: string
   received_condition: string
@@ -78,6 +82,10 @@ const empty: FormState = {
   purchase_cost: '',
   order_number: '',
   warranty_months: '12',
+  amc_enabled: 'no',
+  amc_period: 'annual',
+  amc_start: '',
+  amc_end: '',
   asset_eol_date: '',
   notes: '',
   received_condition: '',
@@ -98,6 +106,34 @@ function nestId(v: unknown): string {
   if (v == null || v === '') return ''
   if (typeof v === 'object' && v && 'id' in v) return String((v as { id: number }).id ?? '')
   return String(v)
+}
+
+function amcEndDate(start: string) {
+  const [year, month, day] = start.split('-').map(Number)
+  if (!year || !month || !day) return ''
+  const date = new Date(year, month - 1, day)
+  date.setFullYear(date.getFullYear() + 1)
+  const yyyy = date.getFullYear()
+  const mm = String(date.getMonth() + 1).padStart(2, '0')
+  const dd = String(date.getDate()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd}`
+}
+
+function amcDurationYears(start: string, end: string) {
+  if (!start || !end || end < start) return ''
+  const [sy, sm, sd] = start.split('-').map(Number)
+  const [ey, em, ed] = end.split('-').map(Number)
+  if (!sy || !sm || !sd || !ey || !em || !ed) return ''
+  const startDate = new Date(sy, sm - 1, sd)
+  const endDate = new Date(ey, em - 1, ed)
+  const years = ey - sy
+  const anniversary = new Date(sy + years, sm - 1, sd)
+  if (endDate.getTime() === anniversary.getTime()) {
+    return years === 1 ? '1 year' : `${years} years`
+  }
+  const days = Math.round((endDate.getTime() - startDate.getTime()) / 86400000)
+  const value = Math.round((days / 365.25) * 10) / 10
+  return value === 1 ? '1 year' : `${value} years`
 }
 
 function dateVal(v: unknown): string {
@@ -315,6 +351,10 @@ export default function AssetForm() {
           purchase_cost: a.purchase_cost != null ? String(a.purchase_cost) : '',
           order_number: String(a.order_number || ''),
           warranty_months: a.warranty_months != null ? String(a.warranty_months) : '12',
+          amc_enabled: a.amc_enabled ? 'yes' : 'no',
+          amc_period: 'annual',
+          amc_start: dateVal(a.amc_start),
+          amc_end: dateVal(a.amc_end),
           asset_eol_date: dateVal(a.asset_eol_date),
           notes: String(a.notes || ''),
           received_condition: String(a.received_condition || ''),
@@ -602,6 +642,16 @@ export default function AssetForm() {
         // The server still rejects a duplicate serial if this check cannot run.
       }
     }
+    if ((form.domain || 'it') === 'it' && form.amc_enabled === 'yes') {
+      if (!form.amc_start || !form.amc_end) {
+        setError('Enter the AMC start date and end date')
+        return
+      }
+      if (form.amc_end < form.amc_start) {
+        setError('AMC end date must be on or after the start date')
+        return
+      }
+    }
     if (isEdit && (form.domain || 'it') === 'it' && serialClash) {
       setError(`Serial ${form.serial.trim()} is already on ${serialClash.asset_tag}. Save is blocked.`)
       setTab('details')
@@ -633,6 +683,10 @@ export default function AssetForm() {
         purchase_cost: form.purchase_cost ? Number(form.purchase_cost) : null,
         order_number: form.order_number || null,
         warranty_months: form.warranty_months ? Number(form.warranty_months) : null,
+        amc_enabled: form.domain === 'it' && form.amc_enabled === 'yes',
+        amc_period: form.domain === 'it' && form.amc_enabled === 'yes' ? 'annual' : null,
+        amc_start: form.domain === 'it' && form.amc_enabled === 'yes' ? form.amc_start : null,
+        amc_end: form.domain === 'it' && form.amc_enabled === 'yes' ? form.amc_end : null,
         asset_eol_date: form.asset_eol_date || null,
         notes: form.notes || null,
         received_condition: form.received_condition.trim() || null,
@@ -1051,6 +1105,57 @@ export default function AssetForm() {
               onChange={(e) => edit('warranty_months', e.target.value)}
             />
           </Field>
+
+          {form.domain === 'it' ? (
+            <>
+              <Field label="Do we have AMC for this asset?">
+                <select
+                  className="form-control"
+                  value={form.amc_enabled}
+                  onChange={(e) => edit('amc_enabled', e.target.value)}
+                >
+                  <option value="no">No</option>
+                  <option value="yes">Yes</option>
+                </select>
+              </Field>
+              {form.amc_enabled === 'yes' ? (
+                <>
+                  <Field label="AMC period">
+                    <input className="form-control" value="Annually" readOnly />
+                  </Field>
+                  <Field label="AMC start date" required>
+                    <DateField
+                      value={form.amc_start}
+                      onChange={(v) => {
+                        markDraftTouched()
+                        setForm((current) => ({
+                          ...current,
+                          amc_start: v,
+                          amc_end: current.amc_end || (v ? amcEndDate(v) : ''),
+                        }))
+                      }}
+                      placeholder="AMC start date"
+                    />
+                  </Field>
+                  <Field label="AMC end date" required>
+                    <DateField
+                      value={form.amc_end}
+                      onChange={(v) => edit('amc_end', v)}
+                      placeholder="AMC end date"
+                    />
+                  </Field>
+                  <Field label="AMC duration">
+                    <input
+                      className="form-control"
+                      value={amcDurationYears(form.amc_start, form.amc_end) || '—'}
+                      readOnly
+                    />
+                    <span className="help-block">Calculated from the AMC start date and end date.</span>
+                  </Field>
+                </>
+              ) : null}
+            </>
+          ) : null}
 
           <Field label="EOL Date">
             <DateField

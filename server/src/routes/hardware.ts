@@ -24,6 +24,7 @@ import { findItSerialClash, listItSerialDuplicates, normalizeSerial } from '../s
 import { requireActiveEmployee } from '../services/employeeStatus.js'
 import { requireItAssetManager } from '../services/permissions.js'
 import { generateMissingAssetQr, deviceBrandSerial, publicAssetPageUrl } from '../services/assetQr.js'
+import { parseAmc, readAssetDomainCode, saveAssetAmc } from '../services/amc.js'
 import {
   discardAssetDraft,
   draftViewerSeesAll,
@@ -948,6 +949,8 @@ router.post('/', async (req, res) => {
     const msg = e instanceof Error ? e.message : 'Invalid domain'
     return fail(res, msg, /Forbidden/.test(msg) ? 403 : 400)
   }
+  const amcOnCreate = parseAmc(domain.code, b)
+  if (amcOnCreate.error) return fail(res, amcOnCreate.error)
 
   let assetTag: string
   try {
@@ -1061,6 +1064,7 @@ router.post('/', async (req, res) => {
       ],
   )
   const id = Number(info.insertId)
+  await saveAssetAmc(id, domain.code, b)
   await applyAssetManufacturer(id, b.model_id, b.manufacturer_id)
   await logAction({ userId: req.user?.id, actionType: 'create', itemType: 'asset', itemId: id })
   notifyWorkflow({
@@ -1174,9 +1178,25 @@ async function updateAsset(req: import('express').Request, res: import('express'
       vals.push(v)
     }
   }
-  if (!sets.length) return fail(res, 'No valid fields')
-  vals.push(now(), id)
-  await run(`UPDATE assets SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`, vals)
+  const amcTouched = b.amc_enabled !== undefined || b.amc_period !== undefined || b.amc_start !== undefined || b.amc_end !== undefined || b.domain !== undefined || b.domain_id !== undefined
+  if (!sets.length && !amcTouched) return fail(res, 'No valid fields')
+  const nextDomainCode = b.domain_id !== undefined
+    ? await domainCodeForId(Number(b.domain_id))
+    : await readAssetDomainCode(id)
+  if (amcTouched) {
+    const amcOnUpdate = parseAmc(nextDomainCode, {
+      amc_enabled: b.amc_enabled,
+      amc_period: b.amc_period,
+      amc_start: b.amc_start,
+      amc_end: b.amc_end,
+    })
+    if (amcOnUpdate.error) return fail(res, amcOnUpdate.error)
+  }
+  if (sets.length) {
+    vals.push(now(), id)
+    await run(`UPDATE assets SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`, vals)
+  }
+  if (amcTouched) await saveAssetAmc(id, nextDomainCode, b)
   if (b.manufacturer_id !== undefined) {
     const modelId = b.model_id ?? (await get<{ model_id: number }>(`SELECT model_id FROM assets WHERE id = ?`, [id]))?.model_id
     await applyAssetManufacturer(id, modelId, b.manufacturer_id)

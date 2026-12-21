@@ -3,6 +3,7 @@ import { createApp } from './app.js'
 import { seed } from './db/seed.js'
 import { startHrmsAutoSync } from './services/employeeHrmsSync.js'
 import { startEolAlertScheduler } from './services/eolAlerts.js'
+import { startAmcAlertScheduler } from './services/amcAlerts.js'
 import { startLicenseAlertScheduler } from './services/licenseAlerts.js'
 import { startIgnoredCallScheduler } from './services/batteryIgnoredCallback.js'
 import { assignEligibleIssues } from './services/batteryTechnicianAssign.js'
@@ -34,6 +35,12 @@ try {
   console.warn('ensureAssetDrafts failed:', e instanceof Error ? e.message : e)
 }
 try {
+  const { ensureAmcColumns } = await import('./services/amc.js')
+  await ensureAmcColumns()
+} catch (e) {
+  console.warn('ensureAmcColumns failed:', e instanceof Error ? e.message : e)
+}
+try {
   const { ensureInStockStatus } = await import('./services/statusLabels.js')
   await ensureInStockStatus()
 } catch (e) {
@@ -63,6 +70,7 @@ app.listen(port, host, () => {
   console.log(`Login:  POST /api/v1/login  { "email": "…", "password": "…" }`)
   startHrmsAutoSync()
   startEolAlertScheduler()
+  startAmcAlertScheduler()
   startLicenseAlertScheduler()
   startIgnoredCallScheduler()
   void assignEligibleIssues()

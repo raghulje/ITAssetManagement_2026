@@ -5,8 +5,10 @@ import { publicAssetPageUrl } from './assetQr.js'
 import { allowedDomainCodes, domainJoinSql, domainPayload, domainRowCode, domainSelectFields, inventoryDomainColumnsReady, tableHasColumn } from './domainAuth.js'
 import { getUserGroupNames } from './permissions.js'
 import { ensureP2pAssetColumns } from './p2pColumns.js'
+import { amcDate, ensureAmcColumns } from './amc.js'
 
 export async function transformAsset(id: number) {
+  await ensureAmcColumns()
   const domainReady = await inventoryDomainColumnsReady()
   const hasAssetMfg = await tableHasColumn('assets', 'manufacturer_id')
   let p2pReady = false
@@ -152,6 +154,10 @@ export async function transformAsset(id: number) {
     map_longitude: a.map_longitude != null ? Number(a.map_longitude) : null,
     map_address: a.map_address || null,
     warranty_months: a.warranty_months,
+    amc_enabled: Boolean(Number(a.amc_enabled)),
+    amc_period: a.amc_period || null,
+    amc_start: amcDate(a.amc_start),
+    amc_end: amcDate(a.amc_end),
     asset_eol_date: a.asset_eol_date
       ? { date: a.asset_eol_date, formatted: a.asset_eol_date }
       : null,

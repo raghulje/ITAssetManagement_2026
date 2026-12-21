@@ -15,6 +15,23 @@ import { getStorageBase } from '../../../api/baseUrl'
 import { CaptureLightbox, filePreviewSrc } from '../../../components/CaptureMediaPreview'
 import { Field, dash, dateVal, initials, money, nestName, statusClass, statusTone } from './helpers'
 
+function amcDurationLabel(startValue: unknown, endValue: unknown) {
+  const start = dateVal(startValue)
+  const end = dateVal(endValue)
+  if (start === '—' || end === '—' || end < start) return '—'
+  const [sy, sm, sd] = start.split('-').map(Number)
+  const [ey, em, ed] = end.split('-').map(Number)
+  if (!sy || !ey) return '—'
+  const startDate = new Date(sy, sm - 1, sd)
+  const endDate = new Date(ey, em - 1, ed)
+  const years = ey - sy
+  const anniversary = new Date(sy + years, sm - 1, sd)
+  if (endDate.getTime() === anniversary.getTime()) return years === 1 ? '1 year' : `${years} years`
+  const days = Math.round((endDate.getTime() - startDate.getTime()) / 86400000)
+  const value = Math.round((days / 365.25) * 10) / 10
+  return value === 1 ? '1 year' : `${value} years`
+}
+
 function registrarText(value: unknown) {
   if (!value || typeof value !== 'object') return '—'
   const user = value as { id?: number; name?: string | null; email?: string | null; username?: string | null }
@@ -202,6 +219,19 @@ export default function AssetOverviewTab({
             <Field label="Registered by">{registrarText(asset.registered_by)}</Field>
             <Field label="Purchase date">{dateVal(asset.purchase_date)}</Field>
             <Field label="Warranty (months)">{dash(asset.warranty_months)}</Field>
+            {String((asset.domain as { code?: string } | null)?.code || 'it') === 'it' ? (
+              <>
+                <Field label="AMC">{asset.amc_enabled ? 'Yes' : 'No'}</Field>
+                {asset.amc_enabled ? (
+                  <>
+                    <Field label="AMC period">Annually</Field>
+                    <Field label="AMC start">{dateVal(asset.amc_start)}</Field>
+                    <Field label="AMC end">{dateVal(asset.amc_end)}</Field>
+                    <Field label="AMC duration">{amcDurationLabel(asset.amc_start, asset.amc_end)}</Field>
+                  </>
+                ) : null}
+              </>
+            ) : null}
             <Field label="EOL date">{dateVal(asset.asset_eol_date)}</Field>
             <Field label="Current place">
               {nestName(asset.location)}

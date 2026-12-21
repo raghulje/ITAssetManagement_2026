@@ -25,6 +25,14 @@ type Snapshot = {
   resolved_ops_emails: string[]
   resolved_eol_emails: string[]
   categories: Category[]
+  amc?: {
+    send_enabled: boolean
+    email_send_enabled?: boolean
+    whatsapp_send_enabled?: boolean
+    channels: string[]
+    milestones: Array<{ days: number; label: string }>
+    recipients: Array<{ name: string; email: string | null; phone: string | null }>
+  }
 }
 
 const emptyCfg = {
@@ -64,6 +72,7 @@ export default function NotificationsSettings() {
   const [userQuery, setUserQuery] = useState('')
   const [resolvedOps, setResolvedOps] = useState<string[]>([])
   const [resolvedEol, setResolvedEol] = useState<string[]>([])
+  const [amc, setAmc] = useState<Snapshot['amc']>()
 
   const load = () => {
     setLoading(true)
@@ -87,6 +96,7 @@ export default function NotificationsSettings() {
         setAppUsers(s.app_users || [])
         setResolvedOps(s.resolved_ops_emails || [])
         setResolvedEol(s.resolved_eol_emails || [])
+        setAmc(s.amc)
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false))
@@ -117,6 +127,7 @@ export default function NotificationsSettings() {
       if (s) {
         setResolvedOps(s.resolved_ops_emails || [])
         setResolvedEol(s.resolved_eol_emails || [])
+        setAmc(s.amc)
         setItam(s.it_asset_managers || [])
         setAppUsers(s.app_users || [])
       }
@@ -379,6 +390,36 @@ export default function NotificationsSettings() {
                   </li>
                 ))}
               </ul>
+            )}
+          </Box>
+
+          <Box title="IT asset AMC reminders" type="default">
+            <p className="help-block">
+              For IT assets that have an AMC. Admin assets are not included.
+              Email reminders are on. WhatsApp waits for the template.
+            </p>
+            <ul>
+              {(amc?.milestones || []).map((item) => <li key={item.days}>{item.label}</li>)}
+            </ul>
+            <p className="help-block">
+              Email: {amc?.email_send_enabled === false ? 'off' : 'on'}.
+              {' '}WhatsApp: {amc?.whatsapp_send_enabled ? 'on' : 'waiting for the template'}.
+            </p>
+            <p className="help-block">
+              Intended recipients are IT Asset Manager users, using their email and phone.
+            </p>
+            {(amc?.recipients || []).length ? (
+              <ul className="list-unstyled">
+                {(amc?.recipients || []).map((person) => (
+                  <li key={`${person.name}-${person.email || ''}`} style={{ marginBottom: 6 }}>
+                    <strong>{person.name}</strong>
+                    <br />
+                    <span className="text-muted">{person.email || 'no email'} · {person.phone || 'no phone'}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-muted">No IT Asset Manager users yet.</p>
             )}
           </Box>
 
