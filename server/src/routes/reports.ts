@@ -896,6 +896,7 @@ settingsRouter.put('/notifications', async (req, res) => {
     email_recipient_user_ids: b.email_recipient_user_ids,
     eol_to_it_asset_manager: b.eol_to_it_asset_manager,
     workflow_to_ops_roles: b.workflow_to_ops_roles,
+    amc_recipient_user_ids: b.amc_recipient_user_ids,
   })
   if (b.alert_email !== undefined) {
     await run(`UPDATE settings SET alert_email = ?, updated_at = ? WHERE id = 1`, [

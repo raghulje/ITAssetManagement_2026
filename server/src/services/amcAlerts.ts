@@ -94,15 +94,22 @@ export async function listDueAmcReminders(): Promise<AmcReminder[]> {
   })
 }
 
-async function managerEmails() {
-  const rows = await all<{ email: string | null }>(`
-    SELECT u.email
-    FROM users u
-    INNER JOIN users_groups ug ON ug.user_id = u.id
-    INNER JOIN permission_groups g ON g.id = ug.group_id
-    WHERE g.name = 'IT Asset Manager' AND u.deleted_at IS NULL AND u.activated = 1
-  `)
-  return [...new Set(rows.map((row) => String(row.email || '').trim().toLowerCase()).filter((email) => email.includes('@')))]
+async function taggedAmcUsers() {
+  const { getNotificationConfig } = await import('./notificationConfig.js')
+  const ids = (await getNotificationConfig()).amc_recipient_user_ids
+  if (!ids.length) return []
+  const placeholders = ids.map(() => '?').join(',')
+  return all<{ id: number; first_name: string; last_name: string; username: string; email: string | null; phone: string | null }>(`
+    SELECT id, first_name, last_name, username, email, phone
+    FROM users
+    WHERE deleted_at IS NULL AND activated = 1 AND id IN (${placeholders})
+    ORDER BY first_name, last_name, username
+  `, ids)
+}
+
+async function taggedAmcEmails() {
+  const users = await taggedAmcUsers()
+  return [...new Set(users.map((user) => String(user.email || '').trim().toLowerCase()).filter((email) => email.includes('@')))]
 }
 
 async function alreadyNotified(kind: string, itemId: number, anchorDate: string) {
@@ -213,11 +220,11 @@ export async function runAmcReminders() {
     }
   }
 
-  const recipients = await managerEmails()
+  const recipients = await taggedAmcEmails()
   if (!recipients.length) {
     return {
       sent: false,
-      skippedReason: 'No IT Asset Manager email is available',
+      skippedReason: 'No AMC recipients are tagged in Settings → Notifications',
       dueCount: pending.length,
       channels: ['email'],
     }
@@ -244,14 +251,7 @@ export async function runAmcReminders() {
 }
 
 export async function amcReminderConfig() {
-  const managers = await all<{ first_name: string; last_name: string; username: string; email: string | null; phone: string | null }>(`
-    SELECT u.first_name, u.last_name, u.username, u.email, u.phone
-    FROM users u
-    INNER JOIN users_groups ug ON ug.user_id = u.id
-    INNER JOIN permission_groups g ON g.id = ug.group_id
-    WHERE g.name = 'IT Asset Manager' AND u.deleted_at IS NULL AND u.activated = 1
-    ORDER BY u.first_name, u.last_name
-  `)
+  const managers = await taggedAmcUsers()
   return {
     domain: 'it',
     send_enabled: AMC_EMAIL_SEND_ENABLED,
@@ -264,7 +264,9 @@ export async function amcReminderConfig() {
       { days: 30, label: '30 days before the AMC end date' },
       { days: 7, label: 'Each of the last 7 days, for example “going to end in 7 days”' },
     ],
+    recipient_user_ids: managers.map((user) => Number(user.id)),
     recipients: managers.map((user) => ({
+      id: Number(user.id),
       name: `${user.first_name || ''} ${user.last_name || ''}`.trim() || user.username,
       email: user.email,
       phone: user.phone,

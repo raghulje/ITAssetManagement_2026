@@ -26,6 +26,8 @@ export type NotificationConfig = {
   eol_to_it_asset_manager: boolean
   /** Also email users whose role has notify.ops. Off unless explicitly enabled. */
   workflow_to_ops_roles: boolean
+  /** App users tagged to receive IT asset AMC email and WhatsApp reminders. */
+  amc_recipient_user_ids: number[]
 }
 
 const DEFAULT_CONFIG: NotificationConfig = {
@@ -43,6 +45,7 @@ const DEFAULT_CONFIG: NotificationConfig = {
   email_recipient_user_ids: [],
   eol_to_it_asset_manager: true,
   workflow_to_ops_roles: false,
+  amc_recipient_user_ids: [],
 }
 
 function parseConfig(raw: unknown): NotificationConfig {
@@ -62,6 +65,7 @@ function parseConfig(raw: unknown): NotificationConfig {
     email_recipient_user_ids: parseIdList(obj.email_recipient_user_ids),
     eol_to_it_asset_manager: obj.eol_to_it_asset_manager === false ? false : true,
     workflow_to_ops_roles: obj.workflow_to_ops_roles === true || obj.workflow_to_ops_roles === 1 || obj.workflow_to_ops_roles === '1',
+    amc_recipient_user_ids: parseIdList(obj.amc_recipient_user_ids),
   }
 }
 
@@ -110,6 +114,9 @@ export async function saveNotificationConfig(partial: Partial<NotificationConfig
     workflow_to_ops_roles: partial.workflow_to_ops_roles !== undefined
       ? Boolean(partial.workflow_to_ops_roles)
       : current.workflow_to_ops_roles,
+    amc_recipient_user_ids: partial.amc_recipient_user_ids !== undefined
+      ? parseIdList(partial.amc_recipient_user_ids)
+      : current.amc_recipient_user_ids,
   }
   next.emails_enabled = false
   for (const k of Object.keys(next.email_notifications) as EmailCategoryKey[]) {
@@ -195,8 +202,8 @@ export async function notificationAdminSnapshot() {
     WHERE g.name = 'IT Asset Manager' AND u.deleted_at IS NULL AND u.activated = 1
     ORDER BY u.first_name, u.last_name
   `)
-  const appUsers = await all<{ id: number; email: string | null; first_name: string; last_name: string; username: string }>(`
-    SELECT id, email, first_name, last_name, username
+  const appUsers = await all<{ id: number; email: string | null; phone: string | null; first_name: string; last_name: string; username: string }>(`
+    SELECT id, email, phone, first_name, last_name, username
     FROM users
     WHERE deleted_at IS NULL AND activated = 1
     ORDER BY first_name, last_name, username
@@ -217,6 +224,7 @@ export async function notificationAdminSnapshot() {
       id: Number(u.id),
       name: `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.username,
       email: u.email,
+      phone: u.phone,
     })),
     resolved_ops_emails: ops,
     resolved_eol_emails: await resolveEolRecipients(),

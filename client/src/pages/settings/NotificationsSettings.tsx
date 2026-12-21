@@ -7,7 +7,7 @@ import { useToast } from '../../components/Toast'
 import { useAuth } from '../../api/AuthContext'
 
 type Category = { key: string; label: string }
-type AppUser = { id: number; name: string; email: string | null }
+type AppUser = { id: number; name: string; email: string | null; phone?: string | null }
 type Snapshot = {
   smtp_configured: boolean
   smtp_hint: string
@@ -19,6 +19,7 @@ type Snapshot = {
     email_recipient_user_ids: number[]
     eol_to_it_asset_manager: boolean
     workflow_to_ops_roles: boolean
+    amc_recipient_user_ids?: number[]
   }
   it_asset_managers: Array<{ id: number; name: string; email: string | null }>
   app_users: AppUser[]
@@ -31,7 +32,8 @@ type Snapshot = {
     whatsapp_send_enabled?: boolean
     channels: string[]
     milestones: Array<{ days: number; label: string }>
-    recipients: Array<{ name: string; email: string | null; phone: string | null }>
+    recipient_user_ids?: number[]
+    recipients: Array<{ id?: number; name: string; email: string | null; phone: string | null }>
   }
 }
 
@@ -50,6 +52,7 @@ const emptyCfg = {
   email_recipient_user_ids: [] as number[],
   eol_to_it_asset_manager: true,
   workflow_to_ops_roles: false,
+  amc_recipient_user_ids: [] as number[],
 }
 
 export default function NotificationsSettings() {
@@ -70,6 +73,9 @@ export default function NotificationsSettings() {
   const [itam, setItam] = useState<Snapshot['it_asset_managers']>([])
   const [appUsers, setAppUsers] = useState<AppUser[]>([])
   const [userQuery, setUserQuery] = useState('')
+  const [amcQuery, setAmcQuery] = useState('')
+  const [amcIds, setAmcIds] = useState<number[]>([])
+  const [amcBusy, setAmcBusy] = useState(false)
   const [resolvedOps, setResolvedOps] = useState<string[]>([])
   const [resolvedEol, setResolvedEol] = useState<string[]>([])
   const [amc, setAmc] = useState<Snapshot['amc']>()
@@ -90,7 +96,13 @@ export default function NotificationsSettings() {
             : [],
           eol_to_it_asset_manager: s.config?.eol_to_it_asset_manager !== false,
           workflow_to_ops_roles: s.config?.workflow_to_ops_roles === true,
+          amc_recipient_user_ids: Array.isArray(s.config?.amc_recipient_user_ids)
+            ? s.config.amc_recipient_user_ids.map(Number).filter((n) => n > 0)
+            : [],
         })
+        setAmcIds(Array.isArray(s.config?.amc_recipient_user_ids)
+          ? s.config.amc_recipient_user_ids.map(Number).filter((n) => n > 0)
+          : [])
         setCategories(s.categories || [])
         setItam(s.it_asset_managers || [])
         setAppUsers(s.app_users || [])
@@ -406,20 +418,70 @@ export default function NotificationsSettings() {
               {' '}WhatsApp: {amc?.whatsapp_send_enabled ? 'on' : 'waiting for the template'}.
             </p>
             <p className="help-block">
-              Intended recipients are IT Asset Manager users, using their email and phone.
+              Only the people tagged here receive AMC email and WhatsApp. Role membership does not add anyone.
             </p>
-            {(amc?.recipients || []).length ? (
-              <ul className="list-unstyled">
-                {(amc?.recipients || []).map((person) => (
-                  <li key={`${person.name}-${person.email || ''}`} style={{ marginBottom: 6 }}>
-                    <strong>{person.name}</strong>
-                    <br />
-                    <span className="text-muted">{person.email || 'no email'} · {person.phone || 'no phone'}</span>
-                  </li>
-                ))}
-              </ul>
+            <input
+              className="form-control"
+              style={{ marginBottom: 8 }}
+              placeholder="Search name, email, or phone"
+              value={amcQuery}
+              onChange={(e) => setAmcQuery(e.target.value)}
+            />
+            <div style={{ maxHeight: 240, overflowY: 'auto', border: '1px solid #d2d6de', padding: '8px 10px', background: '#fff' }}>
+              {appUsers
+                .filter((u) => {
+                  const q = amcQuery.trim().toLowerCase()
+                  if (!q) return true
+                  return `${u.name} ${u.email || ''} ${u.phone || ''}`.toLowerCase().includes(q)
+                })
+                .map((u) => {
+                  const checked = amcIds.includes(u.id)
+                  return (
+                    <label key={`amc-${u.id}`} className="checkbox" style={{ display: 'block', marginBottom: 4 }}>
+                      <input
+                        type="checkbox"
+                        disabled={!canEdit}
+                        checked={checked}
+                        onChange={(e) => setAmcIds((ids) => (
+                          e.target.checked ? [...new Set([...ids, u.id])] : ids.filter((id) => id !== u.id)
+                        ))}
+                      />
+                      {' '}{u.name}
+                      <span className="text-muted"> — {u.email || 'no email'} · {u.phone || 'no phone'}</span>
+                    </label>
+                  )
+                })}
+              {appUsers.length === 0 ? <p className="text-muted" style={{ margin: 0 }}>No activated app users.</p> : null}
+            </div>
+            <p className="help-block">{amcIds.length} tagged.</p>
+            {canEdit ? (
+              <button
+                type="button"
+                className="btn btn-theme"
+                disabled={amcBusy}
+                onClick={() => {
+                  setAmcBusy(true)
+                  setError('')
+                  setOkMsg('')
+                  api<{ payload?: Snapshot }>('/settings/notifications', {
+                    method: 'PUT',
+                    json: { amc_recipient_user_ids: amcIds },
+                  })
+                    .then((res) => {
+                      const ids = res.payload?.config?.amc_recipient_user_ids
+                      if (Array.isArray(ids)) setAmcIds(ids.map(Number).filter((n) => n > 0))
+                      setAmc(res.payload?.amc)
+                      setOkMsg('AMC recipients saved')
+                      toast.success('AMC recipients saved')
+                    })
+                    .catch((err: Error) => setError(err.message))
+                    .finally(() => setAmcBusy(false))
+                }}
+              >
+                {amcBusy ? 'Saving…' : 'Save AMC recipients'}
+              </button>
             ) : (
-              <p className="text-muted">No IT Asset Manager users yet.</p>
+              <p className="text-muted">You have view-only access.</p>
             )}
           </Box>
 
