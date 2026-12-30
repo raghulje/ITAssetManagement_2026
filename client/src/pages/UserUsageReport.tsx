@@ -360,7 +360,7 @@ export default function UserUsageReport() {
                   </span>
                 </span>
                 <b>{card.value}</b>
-                {card.meter != null ? <span className="ur-kpi-meter"><span style={{ width: `${card.meter}%` }} /></span> : <span className="ur-kpi-rule" />}
+                {card.meter != null ? <span className="ur-kpi-meter"><span style={{ width: `${card.meter}%` }} /></span> : null}
               </button>
             )
           })}
