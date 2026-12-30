@@ -11,6 +11,7 @@ import { dashboardApi, hardwareApi } from '../../api/client'
 import { formatAppDateTime } from '../../lib/datetime'
 import { DomainFilter } from '../../components/DomainSelect'
 import { domainLabel } from '../../lib/domainScope'
+import AssignedAssetCard from './AssignedAssetCard'
 
 type Row = Record<string, unknown>
 
@@ -366,6 +367,15 @@ export function EmployeeDetail() {
     [assignmentHistory],
   )
 
+  const assetsById = useMemo(() => {
+    const map = new Map<number, Row>()
+    for (const asset of assets) map.set(Number(asset.id), asset)
+    return map
+  }, [assets])
+
+  const otherAssignments = assignments.filter((a) => a.module !== 'asset')
+  const assignedAssetRows = assignments.filter((a) => a.module === 'asset')
+
   const renderHistoryTable = (rows: Row[], emptyText: string) => {
     if (rows.length === 0) {
       return <p className="text-muted mb-0">{emptyText}</p>
@@ -514,14 +524,41 @@ export function EmployeeDetail() {
               {assignments.length === 0 ? (
                 <p className="text-muted mb-0">No items assigned to this employee in your domain scope.</p>
               ) : (
-                <ul className="emp-asset-summary">
-                  {assignments.map((a, i) => (
-                    <li key={`${String(a.module)}-${String(a.item_id)}-${i}`}>
-                      <Link to={itemLink(a)}>{String(a.identifier || a.item_name)}</Link>
-                      <span>{String(a.module_label)} · {domainLabel((a.domain as { code?: string } | null)?.code)}</span>
-                    </li>
-                  ))}
-                </ul>
+                <div className="emp-assigned-list">
+                  {assignedAssetRows.map((a, i) => {
+                    const asset = assetsById.get(Number(a.item_id))
+                    const href = itemLink(a)
+                    const domain = `${String(a.module_label || 'Asset')} · ${domainLabel((a.domain as { code?: string } | null)?.code)}`
+                    if (!asset) {
+                      return (
+                        <ul key={`asset-${String(a.item_id)}-${i}`} className="emp-asset-summary">
+                          <li>
+                            <Link to={href}>{String(a.identifier || a.item_name)}</Link>
+                            <span>{domain}</span>
+                          </li>
+                        </ul>
+                      )
+                    }
+                    return (
+                      <AssignedAssetCard
+                        key={`asset-${String(a.item_id)}-${i}`}
+                        asset={asset}
+                        href={href}
+                        domain={domain}
+                      />
+                    )
+                  })}
+                  {otherAssignments.length > 0 ? (
+                    <ul className="emp-asset-summary">
+                      {otherAssignments.map((a, i) => (
+                        <li key={`${String(a.module)}-${String(a.item_id)}-${i}`}>
+                          <Link to={itemLink(a)}>{String(a.identifier || a.item_name)}</Link>
+                          <span>{String(a.module_label)} · {domainLabel((a.domain as { code?: string } | null)?.code)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
               )}
             </DetailPanel>
           </>
@@ -589,55 +626,86 @@ export function EmployeeDetail() {
             <p className="help-block">
               Total {summary.total} · IT {summary.it} · Admin {summary.admin}
             </p>
-            <table className="table table-striped">
-              <thead>
-                <tr>
-                  <th>Item</th>
-                  <th>Module</th>
-                  <th>Domain</th>
-                  <th>Identifier</th>
-                  <th>Assigned On</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {assignments.length === 0 && (
-                  <tr><td colSpan={7} className="text-muted">No assigned items</td></tr>
-                )}
-                {assignments.map((a, i) => (
-                  <tr key={`${String(a.module)}-${String(a.item_id)}-${i}`}>
-                    <td><Link to={itemLink(a)}>{String(a.item_name || '—')}</Link></td>
-                    <td>{String(a.module_label || a.module)}</td>
-                    <td>{domainLabel((a.domain as { code?: string } | null)?.code)}</td>
-                    <td>{String(a.identifier || '—')}</td>
-                    <td>{a.assigned_at ? formatAppDateTime(a.assigned_at) : '—'}</td>
-                    <td>{String(a.status || 'Assigned')}</td>
-                    <td className="actions">
-                      <Link to={itemLink(a)} className="btn btn-xs btn-default">View</Link>
-                      {a.module === 'asset' ? (
-                        <>
-                          <Link to={assetLink(Number(a.item_id), 'checkin')} className="btn btn-xs btn-primary">Unassign</Link>
-                          <button
-                            type="button"
-                            className="btn btn-xs btn-theme"
-                            onClick={() => {
-                              const asset = assets.find((x) => Number(x.id) === Number(a.item_id)) || a
-                              setReplaceFor({ ...asset, id: a.item_id, asset_tag: a.identifier })
-                              setReplaceAssetId('')
-                              setReplaceReason('')
-                              setError('')
-                            }}
-                          >
-                            Replace
-                          </button>
-                        </>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            {assignments.length === 0 ? (
+              <p className="text-muted mb-0">No assigned items</p>
+            ) : (
+              <div className="emp-assigned-list">
+                {assignedAssetRows.map((a, i) => {
+                  const asset = assetsById.get(Number(a.item_id))
+                  const href = itemLink(a)
+                  if (!asset) {
+                    return (
+                      <ul key={`assigned-asset-${String(a.item_id)}-${i}`} className="emp-asset-summary">
+                        <li>
+                          <Link to={href}>{String(a.identifier || a.item_name)}</Link>
+                          <span>{String(a.module_label)} · {domainLabel((a.domain as { code?: string } | null)?.code)}</span>
+                        </li>
+                      </ul>
+                    )
+                  }
+                  return (
+                    <div key={`assigned-asset-${String(a.item_id)}-${i}`} className="emp-assigned-asset-wrap">
+                      <AssignedAssetCard
+                        asset={asset}
+                        href={href}
+                        domain={`${String(a.module_label || 'Asset')} · ${domainLabel((a.domain as { code?: string } | null)?.code)}`}
+                        actions={(
+                          <span className="actions">
+                            <Link to={href} className="btn btn-xs btn-default">View</Link>
+                            <Link to={assetLink(Number(a.item_id), 'checkin')} className="btn btn-xs btn-primary">Unassign</Link>
+                            <button
+                              type="button"
+                              className="btn btn-xs btn-theme"
+                              onClick={() => {
+                                setReplaceFor({ ...asset, id: a.item_id, asset_tag: asset.asset_tag || a.identifier })
+                                setReplaceAssetId('')
+                                setReplaceReason('')
+                                setError('')
+                              }}
+                            >
+                              Replace
+                            </button>
+                          </span>
+                        )}
+                      />
+                      <p className="emp-assigned-on">
+                        Assigned on {a.assigned_at ? formatAppDateTime(a.assigned_at) : '—'}
+                      </p>
+                    </div>
+                  )
+                })}
+                {otherAssignments.length > 0 ? (
+                  <table className="table table-striped">
+                    <thead>
+                      <tr>
+                        <th>Item</th>
+                        <th>Module</th>
+                        <th>Domain</th>
+                        <th>Identifier</th>
+                        <th>Assigned On</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {otherAssignments.map((a, i) => (
+                        <tr key={`${String(a.module)}-${String(a.item_id)}-${i}`}>
+                          <td><Link to={itemLink(a)}>{String(a.item_name || '—')}</Link></td>
+                          <td>{String(a.module_label || a.module)}</td>
+                          <td>{domainLabel((a.domain as { code?: string } | null)?.code)}</td>
+                          <td>{String(a.identifier || '—')}</td>
+                          <td>{a.assigned_at ? formatAppDateTime(a.assigned_at) : '—'}</td>
+                          <td>{String(a.status || 'Assigned')}</td>
+                          <td className="actions">
+                            <Link to={itemLink(a)} className="btn btn-xs btn-default">View</Link>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : null}
+              </div>
+            )}
           </DetailPanel>
         )}
 
