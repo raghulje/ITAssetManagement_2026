@@ -604,6 +604,8 @@ export default function AppLayout({ children, title, subtitle, hideHeader, scene
           {can('settings.view') ? <AppNavLink to="/companies" forced={section === 'masters'}>Masters</AppNavLink> : null}
           {can('settings.edit') ? <AppNavLink to="/import">Import</AppNavLink> : null}
           {isAdmin ? <AppNavLink to="/settings" forced={section === 'settings'}>Settings</AppNavLink> : null}
+          {isAdmin ? <AppNavLink to="/user-report" forced={location.pathname.startsWith('/user-report')}>User report</AppNavLink> : null}
+          {isAdmin ? <AppNavLink to="/capture-report" forced={location.pathname.startsWith('/capture-report')}>Capture report</AppNavLink> : null}
           {isAdmin ? <AppNavLink to="/reports" forced={section === 'reports'}>Reports</AppNavLink> : null}
         </nav>
         {!hideHeader ? (

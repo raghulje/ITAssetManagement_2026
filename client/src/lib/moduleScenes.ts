@@ -67,6 +67,8 @@ const LIST_PATHS = [
   /^\/settings\/?$/,
   /^\/settings\/[^/]+\/?$/,
   /^\/reports(\/.*)?$/,
+  /^\/user-report\/?$/,
+  /^\/capture-report\/?$/,
   /^\/import\/?$/,
   /^\/admin\/?$/,
 ]
@@ -86,7 +88,8 @@ export function resolveModuleScene(pathname: string, domain?: string | null): st
   if (p.startsWith('/components')) return art.components
   if (p.startsWith('/consumables')) return art.consumables
   if (p.startsWith('/spaces')) return art.spaces
-  if (p.startsWith('/employees') || p.startsWith('/users')) return art.people
+  if (p.startsWith('/employees') || p.startsWith('/users') || p.startsWith('/user-report')) return art.people
+  if (p.startsWith('/capture-report')) return art.stock
 
   if (
     p.includes('/create')

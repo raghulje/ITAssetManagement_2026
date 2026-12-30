@@ -48,6 +48,8 @@ import {
   DepreciationReport,
   LicenseReport, MaintenanceReport, UnacceptedReport, AccessoryReport,
 } from './pages/Reports'
+import UserUsageReport from './pages/UserUsageReport'
+import AssetCaptureReport from './pages/AssetCaptureReport'
 import {
   AccountAssets, AccountRequested, AccountAccept, AccountProfile,
   AccountPassword, AccountApi, AdminHub, ImportPage, RequestableItems,
@@ -224,6 +226,8 @@ export default function App() {
                 <Route path="/fields" element={<FieldsList />} />
                 <Route path="/fields/create" element={<FieldForm />} />
                 <Route path="/fields/:id/edit" element={<FieldForm />} />
+                <Route path="/user-report" element={<RequireAdmin><UserUsageReport /></RequireAdmin>} />
+                <Route path="/capture-report" element={<RequireAdmin><AssetCaptureReport /></RequireAdmin>} />
                 <Route path="/reports" element={<RequireAdmin><ReportsHub /></RequireAdmin>} />
                 <Route path="/reports/activity" element={<RequireAdmin><ActivityReport /></RequireAdmin>} />
                 <Route path="/reports/custom" element={<RequireAdmin><CustomReport /></RequireAdmin>} />

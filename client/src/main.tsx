@@ -6,6 +6,8 @@ import 'aos/dist/aos.css'
 import './styles/refex.css'
 import './styles/p2p-fx.css'
 import './styles/asset-record-detail.css'
+import './styles/user-usage.css'
+import './styles/capture-report.css'
 
 AOS.init({
   duration: 700,

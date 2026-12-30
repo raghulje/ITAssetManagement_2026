@@ -7,6 +7,7 @@ import { fail, okItem, okMessage } from '../utils/response.js'
 import { transformUser } from '../services/transformers.js'
 import { logAction } from '../services/actionLog.js'
 import { mailConfigured, sendMail } from '../services/mail.js'
+import { noteSignIn } from '../services/userActivity.js'
 
 const router = Router()
 
@@ -40,6 +41,7 @@ router.post('/login', async (req, res) => {
 
   const token = signToken({ id: Number(user.id), username: String(user.username) })
   await logAction({ userId: Number(user.id), actionType: 'login', itemType: 'user', itemId: Number(user.id) })
+  await noteSignIn(Number(user.id), 'PASSWORD').catch((error) => console.error('Could not record sign-in', error))
 
   return okItem(res, {
     status: 'success',

@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { authRequired } from './middleware/auth.js'
-import { fail } from './utils/response.js'
+import { fail, okItem } from './utils/response.js'
 import authRouter from './routes/auth.js'
 import hardwareRouter from './routes/hardware.js'
 import licensesRouter from './routes/licenses.js'
@@ -33,7 +33,9 @@ import { spacesRouter } from './routes/spaces.js'
 import { batteryIssuesRouter } from './routes/batteryIssues.js'
 import p2pWebhookRouter from './routes/p2pWebhook.js'
 import { storageRoot } from './services/uploads.js'
-import { moduleGate, requirePerm } from './services/permissions.js'
+import { hasPermission, moduleGate, requirePerm } from './services/permissions.js'
+import { userReport } from './services/userActivity.js'
+import { captureReport, getCaptureSchedule, saveCaptureSchedule, sendCaptureReportEmail } from './services/captureReport.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const clientOutPath = path.resolve(__dirname, '../../client/out')
@@ -147,6 +149,51 @@ export function createApp() {
   })
   api.use(mastersRouter)
   api.use('/reports', moduleGate('reports'), reportsRouter)
+  api.get('/user-report', async (req, res) => {
+    if (!hasPermission(req.user?.permissions, 'reports.view')) return fail(res, 'Forbidden: missing reports.view', 403)
+    try {
+      const month = typeof req.query.month === 'string' ? req.query.month : undefined
+      const day = typeof req.query.day === 'string' ? req.query.day : undefined
+      return okItem(res, await userReport(month ? undefined : day, month))
+    } catch (e) {
+      return fail(res, e instanceof Error ? e.message : 'Could not load the user usage report', 500)
+    }
+  })
+  api.get('/capture-report', async (req, res) => {
+    if (!hasPermission(req.user?.permissions, 'reports.view')) return fail(res, 'Forbidden: missing reports.view', 403)
+    try {
+      return okItem(res, await captureReport({
+        permissions: req.user?.permissions,
+        domain: req.query.domain || req.query.domain_id,
+      }))
+    } catch (e) {
+      return fail(res, e instanceof Error ? e.message : 'Could not load the asset capture report', 500)
+    }
+  })
+  api.get('/capture-report/schedule', async (req, res) => {
+    if (!hasPermission(req.user?.permissions, 'reports.view')) return fail(res, 'Forbidden: missing reports.view', 403)
+    try {
+      return okItem(res, await getCaptureSchedule())
+    } catch (e) {
+      return fail(res, e instanceof Error ? e.message : 'Could not load the capture report schedule', 500)
+    }
+  })
+  api.put('/capture-report/schedule', async (req, res) => {
+    if (!hasPermission(req.user?.permissions, 'reports.view')) return fail(res, 'Forbidden: missing reports.view', 403)
+    try {
+      return okItem(res, await saveCaptureSchedule(req.body || {}))
+    } catch (e) {
+      return fail(res, e instanceof Error ? e.message : 'Could not save the capture report schedule', 500)
+    }
+  })
+  api.post('/capture-report/send', async (req, res) => {
+    if (!hasPermission(req.user?.permissions, 'reports.view')) return fail(res, 'Forbidden: missing reports.view', 403)
+    try {
+      return okItem(res, await sendCaptureReportEmail({ force: true }))
+    } catch (e) {
+      return fail(res, e instanceof Error ? e.message : 'Could not send the capture report', 500)
+    }
+  })
   api.use('/maintenances', moduleGate('maintenance'), maintenancesRouter)
   api.use('/dashboard', dashboardRouter)
   api.use('/settings', moduleGate('settings'), settingsRouter)

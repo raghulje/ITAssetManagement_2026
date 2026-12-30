@@ -124,6 +124,7 @@ export const EMAIL_TYPE_LABELS: Record<string, string> = {
   crud: 'Asset created / deleted',
   eol_warranty: 'EOL / warranty reminder',
   amc_reminder: 'AMC reminder',
+  capture_report: 'Asset capture report',
   license_renewal: 'License renewal',
   battery_calls: 'Battery call completed',
   battery_issue: 'Battery issue submitted',

@@ -17,6 +17,7 @@ import {
   samlSpConfig,
 } from '../services/saml.js'
 import { publicAppBase, safeAppPath } from '../services/appLinks.js'
+import { noteSignIn } from '../services/userActivity.js'
 
 function resolveRelayDest(relay: string, home: string) {
   const fallback = `${home}login/sso/callback`
@@ -163,6 +164,7 @@ router.post('/acs', async (req, res) => {
 
     const token = signToken({ id: Number(user.id), username: String(user.username) })
     await logAction({ userId: Number(user.id), actionType: 'login_saml', itemType: 'user', itemId: Number(user.id) })
+    await noteSignIn(Number(user.id), 'SAML').catch((error) => console.error('Could not record sign-in', error))
     await transformUser(Number(user.id))
 
     const home = samlSpConfig().home_url

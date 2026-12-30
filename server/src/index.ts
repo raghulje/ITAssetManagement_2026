@@ -7,6 +7,7 @@ import { startAmcAlertScheduler } from './services/amcAlerts.js'
 import { startLicenseAlertScheduler } from './services/licenseAlerts.js'
 import { startIgnoredCallScheduler } from './services/batteryIgnoredCallback.js'
 import { assignEligibleIssues } from './services/batteryTechnicianAssign.js'
+import { startCaptureReportScheduler } from './services/captureReport.js'
 
 dotenv.config()
 
@@ -41,6 +42,18 @@ try {
   console.warn('ensureAmcColumns failed:', e instanceof Error ? e.message : e)
 }
 try {
+  const { ensureUserActivityTable } = await import('./services/userActivity.js')
+  await ensureUserActivityTable()
+} catch (e) {
+  console.warn('ensureUserActivityTable failed:', e instanceof Error ? e.message : e)
+}
+try {
+  const { ensureCaptureReportSchedule } = await import('./services/captureReport.js')
+  await ensureCaptureReportSchedule()
+} catch (e) {
+  console.warn('ensureCaptureReportSchedule failed:', e instanceof Error ? e.message : e)
+}
+try {
   const { ensureInStockStatus } = await import('./services/statusLabels.js')
   await ensureInStockStatus()
 } catch (e) {
@@ -73,6 +86,7 @@ app.listen(port, host, () => {
   startAmcAlertScheduler()
   startLicenseAlertScheduler()
   startIgnoredCallScheduler()
+  startCaptureReportScheduler()
   void assignEligibleIssues()
     .then((r) => {
       console.log(`Battery technician assignment backfill: ${r.assigned} assigned, ${r.skipped} skipped`)

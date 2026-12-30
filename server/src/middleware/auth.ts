@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken'
 import { get } from '../db/index.js'
 import { fail } from '../utils/response.js'
 import { hasPermission } from '../services/permissions.js'
+import { noteRequest } from '../services/userActivity.js'
 
 export type AuthUser = {
   id: number
@@ -57,6 +58,7 @@ export async function authRequired(req: Request, res: Response, next: NextFuncti
       ? JSON.parse(row.permissions as unknown as string)
       : (row.permissions || {})
     req.user = row
+    noteRequest(row.id).catch((error) => console.error('Could not record activity', error))
     next()
   } catch {
     return fail(res, 'Unauthorized', 401)
